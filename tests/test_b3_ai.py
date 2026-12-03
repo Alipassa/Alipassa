@@ -968,12 +968,14 @@ class NovidadesTest(unittest.TestCase):
     def test_first_read_is_silent_then_only_new_items_sound(self):
         now = 1_800_000_000.0
         e = self._eng()
-        news_state = {"nacionais": [{"titulo": "Copom mantém Selic", "fonte": "G1", "link": "", "ts": now - 600, "temas": ["juros"], "ibov": 1}],
-                      "internacionais": [{"titulo": "Old news", "fonte": "X", "link": "", "ts": now - 5 * 3600, "ibov": 0}]}
+        st = lambda t, ts, ib=0: {"id": t.lower().replace(" ", ""), "titulo": t, "fonte": "G1", "link": "", "n": 1,  # noqa: E731
+                                  "primeira": ts, "ultima": ts, "temas": [], "ibov": ib}
+        news_state = {"assuntos": [st("Copom mantém Selic", now - 600, 1), st("Old news", now - 5 * 3600)]}
         al = [{"nivel": "AGENDA", "chave": "ag1", "titulo": "Payroll amanhã", "lado": 0}]
         self.assertEqual(e._novidades(al, news_state, now), [])          # 1ª leitura: só memoriza
         self.assertEqual(e.beeps, [])
-        news_state["nacionais"].append({"titulo": "Dólar dispara após fala do Fed", "fonte": "InfoMoney", "link": "", "ts": now, "ibov": -1})
+        news_state["assuntos"].append(st("Dólar dispara após fala do Fed", now, -1))
+        news_state["assuntos"][0] = {**news_state["assuntos"][0], "n": 3, "ultima": now}   # o mesmo assunto em mais fontes: não toca
         al.append({"nivel": "BANCO CENTRAL", "chave": "bc1", "titulo": "BC anuncia leilão", "lado": -1})
         new = e._novidades(al, news_state, now + 60)
         self.assertEqual(len(new), 2)
@@ -1008,3 +1010,48 @@ class SaudeTest(unittest.TestCase):
         self.assertEqual(R[("WIN", "Abertura")]["status"], "dentro do esperado")
         self.assertEqual(R[("WDO", "Abertura")]["status"], "poucos dados")
         self.assertEqual(R[("WIN", "Diário")]["n"], 0)
+
+
+class StoriesTest(unittest.TestCase):
+    def test_same_story_from_several_sources_becomes_one_line(self):
+        from b3_ai import news_ai
+        now = 1_800_000_000.0
+        it = lambda t, src, dt, sc="BR": {"title": t, "source": src, "link": "", "ts": now - dt, "scope": sc}  # noqa: E731
+        items = [it("Copom eleva Selic para 15% e sinaliza novas altas", "G1", 3000),
+                 it("Copom eleva a Selic a 15%; mercado vê novas altas de juros", "InfoMoney", 2400),
+                 it("Selic sobe para 15%: Copom eleva juros pela sexta vez", "Valor", 1800),
+                 it("Fed signals rate cut as inflation cools", "Reuters", 600, "INT"),
+                 it("Mega-Sena acumula e prêmio vai a R$ 50 milhões", "G1", 300)]
+        st = news_ai.stories(items, now)
+        self.assertEqual(len(st), 2)                       # loteria fica de fora; Copom vira um assunto só
+        copom = next(x for x in st if "Copom" in x["titulo"] or "Selic" in x["titulo"])
+        self.assertEqual(copom["n"], 3)
+        self.assertEqual(copom["ibov"], -1)
+        lh = news_ai.last_hour(st, now)
+        self.assertEqual(lh["n"], 2)
+
+
+class RollDaysTest(unittest.TestCase):
+    def test_win_roll_is_session_after_expiry(self):
+        from b3_ai.data import calendar as cal
+        R = cal.win_roll_days([2022, 2026])
+        self.assertIn("2022-06-15", R)          # vencimento: quarta 15/06/2022
+        self.assertIn("2022-06-17", R)          # 16/06 é Corpus Christi (sem pregão): o seguinte é sexta
+        self.assertIn("2026-08-12", R)
+        self.assertIn("2026-08-13", R)
+        self.assertEqual(len([d for d in R if d.startswith("2022")]), 12)
+
+    def test_long_history_runs_on_daily_bars(self):
+        from b3_ai import simulate
+        import random
+        rnd = random.Random(5)
+        bars, px, t = [], 100000.0, 1_600_000_000
+        for i in range(600):
+            op = px * (1 + rnd.gauss(0, 0.006))
+            cl = op * (1 + rnd.gauss(0, 0.01)) - (op - px) * 0.5          # devolve metade do gap
+            bars.append((t + i * 86400, op, max(op, cl) * 1.003, min(op, cl) * 0.997, cl, 1.0))
+            px = cl
+        lg = simulate.gap_long("WIN", bars)
+        self.assertIsNotNone(lg)
+        self.assertGreater(lg["forte"]["n"] + lg["fora"]["n"], 30)
+        self.assertGreater(lg["fora"]["acerto_bruto"], 0.6)

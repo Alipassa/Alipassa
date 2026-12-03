@@ -257,3 +257,23 @@ checadas a cada 2 minutos; as do Google Notícias, a cada 30. Na primeira leitur
   últimas 20 previsões conferidas são comparadas com o acerto prometido (média da confiança de cada previsão; no gap forte, o
   acerto histórico). Com pelo menos 8 conferidas, se a chance de acertar tão pouco por azar for menor que 5 %, o painel avisa
   (⚠ ATENÇÃO, também no quadro Agora e no Telegram/novidades) para reduzir ou pausar.
+
+
+## Histórico longo do gap, troca de contrato, dias parecidos e assuntos
+
+- **Histórico longo (diário, ~7 anos)**: a devolução de gap só precisa de abertura, máxima, mínima e fechamento, então é refeita
+  no histórico diário (conferido contra o de 60 min: aberturas idênticas; o fechamento diário pode ser o ajuste, ~0,1 %).
+  Resultado na série pública 2019–2026, sem os dias de troca de contrato: **sinal forte 190 vezes, 55 %, R$ 29 por operação —
+  não distinguível de zero**; ano a ano, 34 % em 2023 e 77 % em 2026. Os ~80 % dos últimos 14 meses são de uma fase do mercado.
+  O mais robusto no longo prazo foi "abriu fora da faixa de ontem" (243 vezes, 57 %, R$ 39, ✅) e "sinal forte + fora da faixa a
+  favor da tendência" (212 vezes, 58 %, R$ 45, ✅). O painel mostra as duas visões e marca o gap forte como CONFIANÇA MODERADA
+  enquanto a vantagem não aparecer também no histórico longo.
+- **Troca de contrato**: no dia do vencimento do mini índice (quarta mais próxima do dia 15 dos meses pares) a série contínua
+  muda de contrato e a abertura sai com gap artificial (+1,4 % em média). Esse dia e o seguinte ficam fora de todos os estudos e o
+  painel não dá sinal de gap neles.
+- **Dias parecidos com hoje**: os 15 pregões do histórico diário com a abertura mais parecida (gap, abrir fora da faixa, pregão
+  de ontem, tendência de 20 pregões, volatilidade) e o que o índice fez depois. Conferido em ~800 pregões que não viu: acerta o
+  lado ~52 % — fica como CARA OU COROA, serve de contexto.
+- **Assuntos**: manchetes do mesmo tema (em até 6 h) ou com as mesmas palavras principais viram uma linha só, ordenada por
+  impacto (força do efeito × fontes × recência), com o resumo da última hora. As novidades com som passam a ser por assunto: a
+  mesma notícia em outra fonte não toca de novo.

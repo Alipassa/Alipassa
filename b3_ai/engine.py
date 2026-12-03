@@ -10,7 +10,7 @@ import time
 from datetime import datetime, timedelta
 from typing import Optional
 
-from . import alerts, bc_watch, market_b3, model as M, news_ai, opinion, patterns, simulate, stats as st, technical as T
+from . import alerts, analogs, bc_watch, market_b3, model as M, news_ai, opinion, patterns, simulate, stats as st, technical as T
 from .data import bcb, calendar as cal, focus, mt5 as mt5feed, mt5_calendar as mcal, news, tradingview as tv, yahoo
 from .data.http import DataError
 from .memory import Memory
@@ -386,17 +386,27 @@ class Engine:
         cache = self._daily_cache.setdefault("gap", {})
         if k not in cache:
             try:
-                cache[k] = {"todos": simulate.summarize("devolução de gap grande", k, simulate.gap_fade(bars15)),
-                            "tiers": simulate.gap_tiers(k, simulate.gap_trades(bars15))}
+                sk = simulate.skip_for(k, bars15)
+                cache[k] = {"todos": simulate.summarize("devolução de gap grande", k, simulate.gap_fade(bars15, skip=sk)),
+                            "tiers": simulate.gap_tiers(k, simulate.gap_trades(bars15, skip=sk))}
             except Exception:  # noqa: BLE001
                 cache[k] = {"todos": {"n": 0}, "tiers": {}}
+            try:                        # histórico longo (diário, ~7 anos): mostra se a vantagem é de sempre ou só recente
+                cache[k]["longo"] = simulate.gap_long(k, d.bars if complete else d.bars[:-1])
+            except Exception:  # noqa: BLE001
+                cache[k]["longo"] = None
         hist, tiers = cache[k]["todos"], cache[k]["tiers"]
         keys = ("n", "acerto_bruto", "liq_medio", "ic", "total", "pior_queda", "seq_perdas", "veredito")
         out: dict = {"historico": {x: hist.get(x) for x in keys},
                      "forte": {x: (tiers.get("dois") or {}).get(x) for x in keys},          # os dois contextos
                      "fraco": {x: (tiers.get("um") or {}).get(x) for x in keys},            # só um
                      "sem_contexto": {x: (tiers.get("nenhum") or {}).get(x) for x in keys},
-                     "comprovado": bool(hist.get("n") and "lucro comprovado" in (hist.get("veredito") or "")), "hoje": None}
+                     "comprovado": bool(hist.get("n") and "lucro comprovado" in (hist.get("veredito") or "")), "hoje": None,
+                     "longo": cache[k].get("longo")}
+        lg = (out["longo"] or {}).get("forte") or {}
+        # confiança do sinal forte: forte só se a vantagem também aparece no histórico longo; senão, moderada (vantagem recente)
+        out["longo_comprovado"] = bool(lg.get("n") and "lucro comprovado" in (lg.get("veredito") or ""))
+        roll = simulate.skip_for(k, [(time.time() - 400 * 86400,), (time.time() + 30 * 86400,)]) or set()
         try:
             st_now = simulate.gap_state(bars15, is_open)
         except Exception:  # noqa: BLE001
@@ -408,9 +418,10 @@ class Engine:
             st_now["contextos"] = int(st_now["fora_da_faixa"]) + int(st_now["vespera_na_direcao"])
             # regra do sinal: gap grande + os DOIS contextos (fora da faixa de ontem e ontem na mesma direção) = sinal forte;
             # com um só a vantagem medida é pequena (sinal fraco, sem alerta); com nenhum, praticamente zero
-            st_now["operar"] = bool(st_now["grande"] and st_now["contextos"] == 2)
+            st_now["troca"] = brt(time.time()).strftime("%Y-%m-%d") in roll
+            st_now["operar"] = bool(st_now["grande"] and st_now["contextos"] == 2 and not st_now["troca"])
             st_now["fraco"] = bool(st_now["grande"] and st_now["contextos"] == 1)
-            if st_now["grande"]:           # registra a operação de papel uma vez por pregão: entrada = abertura, lado = contra o gap
+            if st_now["grande"] and not st_now["troca"]:           # registra a operação de papel uma vez por pregão: entrada = abertura, lado = contra o gap
                 p_side = 0.75 if st_now["lado"] > 0 else 0.25
                 self.mem.record(k, "Devolução de gap", d.dates[-1], st_now["abertura"], p_side)
                 if st_now["contextos"] >= 1:
@@ -422,6 +433,12 @@ class Engine:
                 out["pre"] = simulate.gap_preopen(bars15)
             except Exception:  # noqa: BLE001
                 out["pre"] = None
+            if out["pre"]:
+                t = brt(time.time()).date()
+                nxt = t if (cal.is_b3_day(t) and brt(time.time()).hour < 9) else t + timedelta(days=1)
+                while not cal.is_b3_day(nxt):
+                    nxt += timedelta(days=1)
+                out["pre"]["troca"] = nxt.isoformat() in roll       # próxima abertura é troca de contrato: gap artificial
         closes = dict(zip(d.dates, d.close))
         last_done = d.dates[-1] if complete else d.dates[-2]
         for hz in ("Devolução de gap", "Gap com contexto", "Gap sinal forte"):
@@ -921,12 +938,13 @@ class Engine:
             # memória: grava previsões e resolve as vencidas
             self._remember(k, rows, d, intr[(k, "5")], base_ts, is_open, complete)
             lv = self._levels(bars, complete)
+            par = self._parecidos(k, bars, complete, is_open, rows) if k == "WIN" else None
             ativos[k] = {
                 "key": k, "nome": a.name, "preco": price, "fech_ant": prev if not complete else bars[-2][4],
                 "var": (price / (prev if not complete else bars[-2][4]) - 1) * 100,
                 "max": bars[-1][2], "min": bars[-1][3], "abertura": bars[-1][1], "data": d.dates[-1],
                 "prob": rows, "confronto": conf, "niveis": lv, "intraday": self._intraday_read(intr[(k, "5")]),
-                "analogo": r["analog"], "sigma_dia_pct": sig_d * 100,
+                "analogo": r["analog"], "sigma_dia_pct": sig_d * 100, "parecidos": par,
                 "padroes": self._patterns(k, intr[(k, "15")], is_open),
                 "gap": self._gap_with_forecast(k, intr[(k, "15")], is_open, d, complete, rows),
                 "tendencias": T.trends(bars, intr[(k, "5")]), "reversao": T.reversal_read(intr[(k, "5")]),
@@ -987,7 +1005,8 @@ class Engine:
                                     f"anterior. Entrada na abertura ou até 1 hora depois (o resultado histórico foi o mesmo); saída no fechamento; stop só de "
                                     f"proteção em {hoje['stop_preco']:,.0f} (2 desvios diários, ≈ R$ {hoje['stop_rs']:,.0f} por contrato). Na simulação com custos: "
                                     f"{hs['n']} operações, {hs['acerto_bruto'] * 100:.0f}% de acerto, média de R$ {hs['liq_medio']:,.2f} por contrato, "
-                                    f"pior queda acumulada de R$ {hs['pior_queda']:,.2f}. Sem stop, a perda num dia de tendência pode ser grande.",
+                                    f"pior queda acumulada de R$ {hs['pior_queda']:,.2f}. Sem stop, a perda num dia de tendência pode ser grande."
+                                    + self._long_note(g),
                            "chave": f"{k}|gapfade|{a['data']}"})
         agenda = self._agenda(dd["WIN"])
         notes += agenda["erros"][:2]
@@ -1072,14 +1091,15 @@ class Engine:
             cand.append({"chave": "a|" + a["chave"], "tipo": a["nivel"], "titulo": a["titulo"], "texto": a.get("texto", ""),
                          "lado": a.get("lado", 0), "ativo": a.get("ativo"), "link": "", "fonte": "painel",
                          "importante": a["nivel"] in FEED_IMPORTANTE, "ts_pub": now})
-        for scope, lst in (("BR", (news_state or {}).get("nacionais") or []), ("INT", (news_state or {}).get("internacionais") or [])):
-            for n in lst:
-                if now - (n.get("ts") or 0) > 3 * 3600:
-                    continue                     # manchete de mais de 3 horas não é novidade
-                key = "n|" + re.sub(r"\W+", "", n["titulo"].lower())[:70]
-                cand.append({"chave": key, "tipo": "NOTÍCIA", "titulo": n["titulo"], "texto": ", ".join(n.get("temas") or []),
-                             "lado": n.get("ibov", 0), "ativo": "WIN", "link": n.get("link", ""), "fonte": n.get("fonte", ""),
-                             "escopo": scope, "importante": False, "ts_pub": n.get("ts") or now})
+        for n in (news_state or {}).get("assuntos") or []:
+            if now - (n.get("primeira") or 0) > 3 * 3600:
+                continue                         # assunto que começou há mais de 3 horas não é novidade
+            # um aviso por ASSUNTO: a mesma notícia em outras fontes não toca de novo
+            extra = f"{n['n']} fontes" if n.get("n", 1) > 1 else ""
+            cand.append({"chave": "h|" + n["id"], "tipo": "NOTÍCIA", "titulo": n["titulo"],
+                         "texto": " · ".join(x for x in [", ".join(n.get("temas") or []), extra] if x),
+                         "lado": n.get("ibov", 0), "ativo": "WIN", "link": n.get("link", ""), "fonte": n.get("fonte", ""),
+                         "escopo": n.get("escopo", ""), "importante": False, "ts_pub": n.get("ultima") or now})
         new = [c for c in cand if c["chave"] not in self._feed_seen]
         self._feed_seen.update(c["chave"] for c in new)
         if not self._feed_primed:
@@ -1150,7 +1170,9 @@ class Engine:
                 L.append(f"{a['nome']}: abertura {'▲ ALTA' if up else '▼ QUEDA'} {max(r['p_alta'], r['p_queda']) * 100:.0f}%{ac}")
         g = ((ativos.get("WIN") or {}).get("gap") or {})
         pre, fo = g.get("pre"), g.get("forte") or {}
-        if pre and g.get("comprovado"):
+        if pre and pre.get("troca"):
+            L += ["", "🔁 A abertura de hoje é troca de contrato do mini índice: o gap pode ser artificial — sem sinal de gap."]
+        elif pre and g.get("comprovado"):
             d = lambda v: f"{v:,.0f}".replace(",", ".")  # noqa: E731
             L += ["", f"🎯 Gap forte hoje: só se o mini índice abrir {'ACIMA' if pre['dia_de_alta'] else 'ABAIXO'} de {d(pre['gatilho'])} "
                       f"(gap de {pre['gap_necessario_pct']:+.2f}% sobre {d(pre['fechamento'])}) → {'VENDA' if pre['lado'] < 0 else 'COMPRA'} até o fechamento."]
@@ -1226,6 +1248,39 @@ class Engine:
                         self.mem.resolve(k, hz, due, by_ts[target], ref)
                     elif last_ts - target > 6 * 3600:
                         self.mem.resolve(k, hz, due, ref, ref)   # sem barra no alvo (fim de pregão): descarta como empate
+
+    def _parecidos(self, k: str, bars: list[tuple], complete: bool, is_open: bool, rows: list[dict]) -> Optional[dict]:
+        """Dias parecidos com hoje no histórico diário (refeito uma vez por pregão); antes da abertura, usa o gap esperado pelo exterior."""
+        done = bars if complete else bars[:-1]
+        key = (k, done[-1][0] if done else 0, len(done))
+        cache = self._daily_cache.setdefault("parecidos", {})
+        if cache.get(k, (None,))[0] != key:
+            try:
+                rw = analogs.build(done, simulate.skip_for(k, done))
+                cache[k] = (key, rw, analogs.validate(rw, k))
+            except Exception:  # noqa: BLE001
+                cache[k] = (key, [], {})
+        _key, rw, valid = cache[k]
+        if not rw:
+            return None
+        try:
+            if not complete:
+                return analogs.today(bars, bars[-1][1], rw, valid)
+            ab = next((x for x in rows if x["horizonte"] == "Abertura"), None)
+            if ab and ab.get("ajuste_exterior") is not None:
+                return analogs.today(done, done[-1][4] * (1 + ab["ajuste_exterior"] / 100), rw, valid, hipotetico=True)
+        except Exception:  # noqa: BLE001
+            return None
+        return None
+
+    @staticmethod
+    def _long_note(g: dict) -> str:
+        lg = (g.get("longo") or {}).get("forte") or {}
+        if not lg.get("n"):
+            return ""
+        return (f" No histórico longo ({(g['longo'] or {}).get('anos')} anos, diário): {lg['n']} sinais fortes, {lg['acerto_bruto'] * 100:.0f}% de acerto, "
+                f"média de R$ {lg['liq_medio']:,.2f} — " + ("vantagem confirmada também no longo prazo." if g.get("longo_comprovado") else
+                "a vantagem NÃO aparece no longo prazo: é de uma fase recente do mercado; use tamanho reduzido."))
 
     FECHO_CHECK = (11, 14)
     SAUDE_JANELA = 20          # últimas previsões conferidas usadas na comparação

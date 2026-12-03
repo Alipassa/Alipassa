@@ -91,30 +91,46 @@ def intraday_strategy(model: dict, close: list[float], conv: float) -> list[floa
     return out
 
 
-def gap_fade(bars: list[tuple], stop_sigma: float = 0.0, min_sessions: int = 40) -> list[float]:
-    """Gap grande na abertura (≥ 0,75 desvio dos gaps dos 60 pregões anteriores): entra CONTRA o gap na abertura e sai no
+def gap_fade(bars: list[tuple], stop_sigma: float = 0.0, min_sessions: int = 40, skip: Optional[set[str]] = None) -> list[float]:
+    """Gap grande na abertura (≥ 0,75 desvio dos gaps dos 40 pregões anteriores): entra CONTRA o gap na abertura e sai no
     fechamento. Com `stop_sigma` > 0, sai antes se o preço andar esse múltiplo do desvio diário contra a posição."""
-    ss = [x for x in M.sessions_gap(bars, 2 * 3600) if len(x) >= 5]
-    out = []
-    for k in range(min_sessions, len(ss)):
-        gaps = [ss[j][0][1] / ss[j - 1][-1][4] - 1 for j in range(k - min_sessions + 1, k)]
-        dayr = [ss[j][-1][4] / ss[j - 1][-1][4] - 1 for j in range(k - min_sessions + 1, k)]
-        gsd, dsd = st.std(gaps) or 1e-9, st.std(dayr) or 1e-9
-        op, cl = ss[k][0][1], ss[k][-1][4]
-        gap = op / ss[k - 1][-1][4] - 1
-        if abs(gap) < 0.75 * gsd:
-            continue
-        side = -1 if gap > 0 else 1
-        res = side * (cl - op)
-        if stop_sigma > 0:
-            stop = stop_sigma * dsd * op
-            for b in ss[k]:
-                adverse = (b[2] - op) if side < 0 else (op - b[3])
-                if adverse >= stop:
-                    res = -stop
-                    break
-        out.append(res)
-    return out
+    return [gap_result(t, stop_sigma=stop_sigma) for t in gap_trades(bars, min_sessions, skip=skip)]
+
+
+def skip_for(asset: str, bars: list[tuple]) -> Optional[set[str]]:
+    """Mini índice e índice cheio: fora os pregões de troca de contrato (gap artificial)."""
+    return roll_days(bars) if asset in ("WIN", "IND") else None
+
+
+def gap_long(asset: str, daily: list[tuple]) -> Optional[dict]:
+    """A mesma estratégia no histórico DIÁRIO (~7 anos): só precisa de abertura, máxima, mínima e fechamento de cada pregão.
+    Diferença para o intraday: o fechamento diário pode ser o preço de ajuste (≈0,1 % de diferença)."""
+    if len(daily) < 300:
+        return None
+    T = gap_trades(daily, skip=skip_for(asset, daily))
+    if len(T) < 30:
+        return None
+    tiers = gap_tiers(asset, T)
+    fora, vesp = (lambda t: not t["dentro"]), (lambda t: t["prev_ret"] * t["gap"] > 0)
+    tend = lambda t: t["trend"] * t["gap"] > 0                                           # noqa: E731
+    anos = max(0.5, (T[-1]["ts"] - T[0]["ts"]) / (365.25 * 86400))
+
+    def row(nm: str, sub: list[dict]) -> dict:
+        r = summarize(nm, asset, [gap_result(t) for t in sub])
+        r["liq_2a"] = summarize(nm, asset, [gap_result(t) for t in sub if t in T[len(T) // 2:]]).get("liq_medio")
+        r["por_ano"] = len(sub) / anos
+        return r
+    by_year: dict[int, list[float]] = {}
+    for t in T:
+        if gap_context(t) == 2:
+            by_year.setdefault(datetime.fromtimestamp(t["ts"], tz=BRT).year, []).append(gap_result(t) * POINT[asset] - cost(asset))
+    return {"anos": round(anos, 1), "inicio": datetime.fromtimestamp(T[0]["ts"], tz=BRT).strftime("%m/%Y"),
+            "forte": {**tiers["dois"], "por_ano": len([t for t in T if gap_context(t) == 2]) / anos},
+            "fora": row("abriu fora da faixa de ontem (com ou sem o outro contexto)", [t for t in T if fora(t)]),
+            "ampliado": row("sinal forte + fora da faixa a favor da tendência", [t for t in T if (fora(t) and vesp(t)) or (fora(t) and tend(t) and t["z"] >= 0.5)]),
+            "nenhum": tiers["nenhum"],
+            "por_ano_forte": [{"ano": y, "n": len(v), "acerto": sum(1 for x in v if x > 0) / len(v), "liq_medio": st.mean(v)}
+                              for y, v in sorted(by_year.items())]}
 
 
 GAP_LIMIAR = 0.75        # gap "grande": ≥ 0,75 desvio dos gaps dos 40 pregões anteriores
@@ -188,8 +204,8 @@ def run(engine: "Engine") -> str:
                 rows.append(summarize(f"{k} {name} — só com convicção (≥ 55/45)", k, intraday_strategy(m, ir["f"]["close"], 0.05)))
     for k in ("WIN", "WDO"):
         b = intr.get((k, "15")) or []
-        rows.append(summarize(f"{k} devolução de gap grande — sem stop", k, gap_fade(b), "entra na abertura contra o gap, sai no fechamento"))
-        rows.append(summarize(f"{k} devolução de gap grande — stop de 0,5 desvio diário", k, gap_fade(b, 0.5)))
+        rows.append(summarize(f"{k} devolução de gap grande — sem stop", k, gap_fade(b, skip=skip_for(k, b)), "entra na abertura contra o gap, sai no fechamento"))
+        rows.append(summarize(f"{k} devolução de gap grande — stop de 0,5 desvio diário", k, gap_fade(b, 0.5, skip=skip_for(k, b))))
     when = datetime.fromtimestamp(s["atualizado"], tz=BRT).strftime("%d/%m/%Y %H:%M")
     r = lambda v: f"R$ {v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")  # noqa: E731
     L = ["# Simulação com custos — B3 AI", "", f"Gerada em {when} (Brasília) · {s['atraso']}", "",
@@ -380,10 +396,31 @@ def run_extremes(engine: "Engine") -> str:
 
 
 # ============================================================================= estudo da devolução de gap
-def gap_trades(bars: list[tuple], min_sessions: int = 40, leader: Optional[list[tuple]] = None, limiar: Optional[float] = None) -> list[dict]:
+def _sessions(bars: list[tuple], daily: bool) -> list[list[tuple]]:
+    """Pregões: barras intraday agrupadas, ou uma barra diária por pregão (histórico longo, só abertura/máx/mín/fechamento)."""
+    return [[b] for b in bars] if daily else [x for x in M.sessions_gap(bars, 2 * 3600) if len(x) >= 5]
+
+
+def is_daily(bars: list[tuple]) -> bool:
+    return len(bars) > 3 and min(bars[i][0] - bars[i - 1][0] for i in range(1, min(len(bars), 50))) >= 20 * 3600
+
+
+def roll_days(bars: list[tuple]) -> set[str]:
+    """Dias de troca de contrato do mini índice dentro do período das barras (gap artificial: ficam fora)."""
+    from .data import calendar as cal
+    if not bars:
+        return set()
+    y0, y1 = datetime.fromtimestamp(bars[0][0], tz=BRT).year, datetime.fromtimestamp(bars[-1][0], tz=BRT).year
+    return cal.win_roll_days(range(y0, y1 + 1))
+
+
+def gap_trades(bars: list[tuple], min_sessions: int = 40, leader: Optional[list[tuple]] = None, limiar: Optional[float] = None,
+               skip: Optional[set[str]] = None) -> list[dict]:
     """Uma ficha por pregão com gap grande: tudo o que é preciso para testar variações da estratégia.
-    `leader`: barras do S&P (micro S&P da B3 ou contrato de 24 h) para medir quanto do gap o exterior explica."""
-    ss = [x for x in M.sessions_gap(bars, 2 * 3600) if len(x) >= 5]
+    `leader`: barras do S&P (micro S&P da B3 ou contrato de 24 h) para medir quanto do gap o exterior explica.
+    Aceita barras diárias (uma por pregão). `skip`: datas (AAAA-MM-DD) a ignorar, como as trocas de contrato do mini índice."""
+    daily = is_daily(bars)
+    ss = _sessions(bars, daily)
     span = min((bars[i][0] - bars[i - 1][0] for i in range(1, min(len(bars), 200))), default=900) or 900
     lspan = min((leader[i][0] - leader[i - 1][0] for i in range(1, min(len(leader), 200))), default=900) if leader else 900
     out = []
@@ -394,6 +431,8 @@ def gap_trades(bars: list[tuple], min_sessions: int = 40, leader: Optional[list[
         s = ss[k]
         op, prev = s[0][1], ss[k - 1][-1][4]
         gap = op / prev - 1
+        if skip and (M.bar_date(s[0][0]) if daily else datetime.fromtimestamp(s[0][0], tz=BRT).strftime("%Y-%m-%d")) in skip:
+            continue
         if abs(gap) < (GAP_LIMIAR if limiar is None else limiar) * gsd or gap == 0:
             continue
         side = -1 if gap > 0 else 1
@@ -416,7 +455,7 @@ def gap_result(t: dict, entry_bar: int = 0, exit_bar: Optional[int] = None, stop
     """Resultado bruto (pontos) de uma ficha. entry_bar 0 = abertura; n = fechamento da n-ésima barra de 15 min.
     exit_bar None = fechamento do pregão. stop_sigma em desvios diários. target_fill: sai quando devolveu essa fração do gap."""
     s, side = t["bars"], t["side"]
-    if entry_bar >= len(s) - 1:
+    if entry_bar > 0 and entry_bar >= len(s) - 1:
         return 0.0
     entry = t["op"] if entry_bar == 0 else s[entry_bar - 1][4]
     last = len(s) - 1 if exit_bar is None else min(exit_bar, len(s) - 1)
@@ -514,7 +553,7 @@ def gap_best_filter(asset: str, T: list[dict]) -> dict:
 def gap_widen(asset: str, bars: list[tuple], leader: Optional[list[tuple]] = None) -> list[dict]:
     """Variações para o sinal forte aparecer mais vezes. As linhas "só as novas" mostram o que as operações ACRESCENTADAS
     renderiam sozinhas: se elas não dão lucro, ampliar só dilui o acerto."""
-    T = gap_trades(bars, leader=leader, limiar=0.0)
+    T = gap_trades(bars, leader=leader, limiar=0.0, skip=skip_for(asset, bars))
     if not T:
         return []
     anos = max(0.25, (T[-1]["ts"] - T[0]["ts"]) / (365.25 * 86400))
@@ -539,7 +578,7 @@ def gap_widen(asset: str, bars: list[tuple], leader: Optional[list[tuple]] = Non
 
 
 def gap_study(asset: str, bars: list[tuple], leader: Optional[list[tuple]] = None) -> dict:
-    T = gap_trades(bars, leader=leader)
+    T = gap_trades(bars, leader=leader, skip=skip_for(asset, bars))
     if len(T) < 30:
         return {"n": len(T)}
     S: dict = {"n": len(T)}
@@ -627,6 +666,18 @@ def run_gap(engine: "Engine") -> str:
               f"{r(c['mae_p80'])} em 80% delas e {r(c['mae_p90'])} em 90% delas.",
               f"- Nas que terminaram no prejuízo: perda mediana de {r(c['perda_mediana'])}, 90% perderam até {r(c['perda_p90'])}, e a pior perdeu {r(c['pior_perda'])}.",
               f"- Em 90% de TODAS as operações o pior momento não passou de {r(c['mae_todas_p90'])}.", ""]
+    lg = gap_long("WIN", (getattr(engine, "_audit_bars", {}) or {}).get("WIN") or [])
+    if lg:
+        L += [f"## Mini índice — histórico longo (diário, {lg['anos']} anos desde {lg['inicio']})", "",
+              "A mesma regra no histórico diário, que só precisa de abertura, máxima, mínima e fechamento. Ficam fora os pregões de "
+              "troca de contrato (dia seguinte ao vencimento, com gap artificial). O fechamento diário pode ser o preço de ajuste.", "",
+              "| Variação | Operações | Por ano | Acerto | Ganho médio líquido | 2ª metade | Conclusão |", "| --- | ---: | ---: | ---: | ---: | ---: | --- |"]
+        for x in (lg["forte"], lg["fora"], lg["ampliado"], lg["nenhum"]):
+            if x.get("n"):
+                L.append(f"| {x['nome']} | {x['n']} | {x.get('por_ano', 0):.0f} | {x['acerto_bruto'] * 100:.0f}% | **{r(x['liq_medio'])}** | {r(x.get('liq_2a'))} | {x['veredito']} |")
+        L += ["", "Sinal forte, ano a ano:", "", "| Ano | Operações | Acerto | Ganho médio líquido |", "| --- | ---: | ---: | ---: |"]
+        L += [f"| {y['ano']} | {y['n']} | {y['acerto'] * 100:.0f}% | {r(y['liq_medio'])} |" for y in lg["por_ano_forte"]]
+        L += [""]
     L += ["## Como ler", "",
           "- Poucas operações por linha = intervalo largo. Prefira variações com ✅ ou, pelo menos, positivas no total E na 2ª metade.",
           "- Escolher a melhor linha de cada tabela e juntar tudo é ajustar ao passado: mude no máximo uma ou duas coisas da regra base.",

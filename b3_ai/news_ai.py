@@ -293,6 +293,75 @@ def label(score: float) -> str:
     return "neutro"
 
 
+STOPW = set("""de da do das dos e o a os as em no na nos nas para por com sem que um uma uns umas ao aos à às após sobre como mais
+menos diz dizem pode podem será entre até seu sua seus suas ele ela eles elas isso este esta esse essa novo nova ainda
+the of to in on for and an is are as at by with from after amid says say said will could would its it this that new over""".split())
+
+
+def _tokens(title: str) -> set[str]:
+    return {w for w in re.findall(r"[a-zà-ú0-9&]+", title.lower()) if len(w) > 3 and w not in STOPW}
+
+
+def stories(items: list[dict], now: float, max_age_h: float = 36.0) -> list[dict]:
+    """Agrupa manchetes do mesmo assunto (mesmo tema em até 6 h, ou as mesmas palavras principais) em uma linha só,
+    ordenada pelo impacto: força do efeito × número de fontes × quão recente. O id do assunto é a 1ª manchete dele."""
+    rel = []
+    for it in items:
+        if now - it["ts"] > max_age_h * 3600 or it["ts"] > now + 3600:
+            continue
+        cls = it.get("_cls")
+        if cls is None:
+            cls = it["_cls"] = classify(it["title"])
+        if cls or RELEVANT.search(it["title"]):
+            rel.append(it)
+    clusters: list[dict] = []
+    for it in sorted(rel, key=lambda x: x["ts"]):
+        tk, keys = _tokens(it["title"]), {c[0] for c in it["_cls"]}
+        best = None
+        for c in clusters:
+            j = len(tk & c["tok"]) / max(1, min(len(tk), len(c["tok"])))
+            if j >= 0.5 or (keys and keys & c["keys"] and it["ts"] - c["ultima"] < 6 * 3600):
+                best = c
+                break
+        if best is None:
+            best = {"id": re.sub(r"\W+", "", it["title"].lower())[:70], "tok": tk, "keys": set(), "itens": [], "primeira": it["ts"]}
+            clusters.append(best)
+        best["itens"].append(it)
+        best["keys"] |= keys
+        best["ultima"] = it["ts"]
+    out = []
+    for c in clusters:
+        its = c["itens"]
+        cls = {x[0]: x for it in its for x in it["_cls"]}.values()
+        ei, ed = sum(x[2] for x in cls), sum(x[3] for x in cls)
+        fontes = list(dict.fromkeys(it["source"] for it in its if it["source"]))
+        rep_it = max(its, key=lambda it: (headline_weight(it["title"], it["source"]), it["ts"]))
+        age_h = max(0.0, (now - c["ultima"]) / 3600)
+        forca = max(abs(ei), abs(ed)) if cls else 0.3
+        out.append({"id": c["id"], "titulo": rep_it["title"], "fonte": rep_it["source"], "link": rep_it["link"],
+                    "n": len(its), "fontes": fontes[:5], "primeira": c["primeira"], "ultima": c["ultima"],
+                    "temas": [x[4] for x in cls][:2], "deducao": next(iter(cls))[5] if cls else "",
+                    "ibov": 1 if ei > 0.1 else -1 if ei < -0.1 else 0, "dolar": 1 if ed > 0.1 else -1 if ed < -0.1 else 0,
+                    "escopo": rep_it.get("scope", ""), "impacto": round(forca * (1 + math.log(len(fontes) or 1)) * 0.5 ** (age_h / 6), 3)})
+    out.sort(key=lambda x: -x["impacto"])
+    return out
+
+
+def last_hour(st: list[dict], now: float) -> dict:
+    """O que mudou na última hora: assuntos que surgiram nos últimos 60 min e o saldo para o índice e o dólar."""
+    new = [x for x in st if now - x["primeira"] <= 3600]
+    bom, ruim = sum(1 for x in new if x["ibov"] > 0), sum(1 for x in new if x["ibov"] < 0)
+    du, dd = sum(1 for x in new if x["dolar"] > 0), sum(1 for x in new if x["dolar"] < 0)
+    if not new:
+        txt = "Nenhum assunto novo na última hora."
+    else:
+        txt = (f"{len(new)} assunto{'s' if len(new) > 1 else ''} novo{'s' if len(new) > 1 else ''} na última hora: "
+               f"{bom} {'bom' if bom == 1 else 'bons'} e {ruim} {'ruim' if ruim == 1 else 'ruins'} para o índice"
+               + (f"; dólar: pressão de {'alta' if du > dd else 'baixa'}" if du != dd else "") + ".")
+    return {"n": len(new), "bons": bom, "ruins": ruim, "dolar_alta": du, "dolar_baixa": dd,
+            "saldo_ibov": (bom > ruim) - (bom < ruim), "texto": txt, "principais": [x["titulo"] for x in sorted(new, key=lambda x: -x["impacto"])[:3]]}
+
+
 def analyze(items: list[dict], now: Optional[float] = None) -> dict:
     now = now or time.time()
     daily = _window(items, now, 36, 10)
@@ -328,6 +397,8 @@ def analyze(items: list[dict], now: Optional[float] = None) -> dict:
             seen.add((c["ticker"], c["titulo"][:40]))
             corp.append(c)
     pos, neg = sum(1 for v in views if v["tom"] > 0), sum(1 for v in views if v["tom"] < 0)
-    return {"diario": daily, "semanal": weekly, "nacionais": top("BR"), "internacionais": top("INT"),
+    st_ = stories(items, now)
+    return {"assuntos": st_[:15], "ultima_hora": last_hour(st_, now),
+            "diario": daily, "semanal": weekly, "nacionais": top("BR"), "internacionais": top("INT"),
             "analistas": {"itens": views[:16], "positivas": pos, "negativas": neg, "total": len(views)},
             "empresas": corp[:20], "total": len(items), "atualizado": now}

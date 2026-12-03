@@ -164,3 +164,27 @@ def build(data_dir: str, horizon_days: int = 60) -> dict:
         e["dias"] = (date.fromisoformat(e["data"]) - today).days
     events.sort(key=lambda e: (e["data"], e.get("hora", "")))
     return {"eventos": events, "fomc_passados": past, "erros": errors}
+
+
+def win_expiry(y: int, m: int) -> date:
+    """Vencimento do mini índice (meses pares): quarta-feira mais próxima do dia 15; se não houver pregão, o seguinte."""
+    c = date(y, m, 15)
+    d = min((c + timedelta(days=k) for k in range(-3, 4) if (c + timedelta(days=k)).weekday() == 2), key=lambda x: abs((x - c).days))
+    while not is_b3_day(d):
+        d += timedelta(days=1)
+    return d
+
+
+def win_roll_days(years) -> set[str]:
+    """Dia do vencimento do mini índice e o pregão seguinte: a série contínua troca de contrato num deles (no TradingView, no
+    próprio vencimento) e a "abertura" sai com um gap artificial — a diferença de preço entre os contratos, +1,4 % em média
+    no histórico de 2019 a 2026."""
+    out = set()
+    for y in years:
+        for m in (2, 4, 6, 8, 10, 12):
+            e = win_expiry(y, m)
+            d = e + timedelta(days=1)
+            while not is_b3_day(d):
+                d += timedelta(days=1)
+            out |= {e.isoformat(), d.isoformat()}
+    return out
