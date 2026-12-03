@@ -241,3 +241,19 @@ checadas a cada 2 minutos; as do Google Notícias, a cada 30. Na primeira leitur
   desligado (ou `B3AI_SOM` no `.env`).
 - **Aviso no canto da tela**: o botão "Ativar notificações" libera as notificações do navegador, que aparecem por cima do
   MetaTrader; o título da aba pisca com o número de novidades enquanto o painel está escondido.
+
+
+## Quadro "Agora", confiança em palavras e conferência ao vivo
+
+- **Agora** (topo do painel): a decisão em uma linha — gap forte ativo (lado, entrada, resultado), o gatilho da próxima abertura
+  ou "sem sinal com vantagem: fique de fora" — mais a previsão que vale no momento (abertura com o pregão fechado, fecho de hoje
+  com ele aberto), os eventos de impacto alto que ainda vão sair hoje, avisos importantes dos últimos 15 minutos e qualquer
+  estratégia que esteja acertando abaixo do esperado.
+- **Confiança em palavras**: cada previsão ganha um selo. CONFIANÇA FORTE = acertou ≥ 75 % fora da amostra e a probabilidade de
+  agora é ≥ 65 %; MODERADA = acertou ≥ 55 % e a probabilidade é ≥ 55 %; CARA OU COROA = o resto, com os números em cinza para não
+  parecer sinal (de 5 min a 1 hora, quase sempre).
+- **Conferência ao vivo × teste**: o placar passa a registrar também a previsão da abertura (a última antes do pregão, conferida com
+  o primeiro negócio) e a do fecho de hoje (fotos às 11h e às 14h). Para o gap forte, a abertura, o fecho de hoje e o diário, as
+  últimas 20 previsões conferidas são comparadas com o acerto prometido (média da confiança de cada previsão; no gap forte, o
+  acerto histórico). Com pelo menos 8 conferidas, se a chance de acertar tão pouco por azar for menor que 5 %, o painel avisa
+  (⚠ ATENÇÃO, também no quadro Agora e no Telegram/novidades) para reduzir ou pausar.

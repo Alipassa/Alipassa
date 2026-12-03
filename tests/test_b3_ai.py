@@ -983,3 +983,28 @@ class NovidadesTest(unittest.TestCase):
         self.assertEqual(e._novidades(al, news_state, now + 120), [])     # nada novo: sem som
         self.assertEqual(e.beeps, [True])
         self.assertFalse(any("Old news" in x["titulo"] for x in e._feed))  # manchete de mais de 3 h não é novidade
+
+
+class SaudeTest(unittest.TestCase):
+    def _eng(self, rows_by_hz):
+        from b3_ai.engine import Engine
+        e = Engine.__new__(Engine)
+
+        class Mem:
+            def resolved(self, k, hz, limit):
+                return rows_by_hz.get((k, hz), [])
+        e.mem = Mem()
+        return e
+
+    def test_flags_strategy_only_when_bad_luck_is_unlikely(self):
+        ativos = {"WIN": {"gap": {"forte": {"acerto_bruto": 0.8}}}}
+        bad = [(0.75, 0)] * 6 + [(0.75, 1)] * 4               # gap forte: 4 de 10, teste prometia 80 %
+        ok = [(0.8, 1)] * 8 + [(0.8, 0)] * 2                   # abertura: 8 de 10 com confiança de 80 %
+        few = [(0.6, 1)] * 3
+        e = self._eng({("WIN", "Gap sinal forte"): bad, ("WIN", "Abertura"): ok, ("WDO", "Abertura"): few})
+        R = {(r["ativo"], r["horizonte"]): r for r in e.saude(ativos)}
+        self.assertEqual(R[("WIN", "Gap sinal forte")]["status"], "abaixo do esperado")
+        self.assertLess(R[("WIN", "Gap sinal forte")]["p_azar"], 0.05)
+        self.assertEqual(R[("WIN", "Abertura")]["status"], "dentro do esperado")
+        self.assertEqual(R[("WDO", "Abertura")]["status"], "poucos dados")
+        self.assertEqual(R[("WIN", "Diário")]["n"], 0)

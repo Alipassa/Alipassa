@@ -108,6 +108,18 @@ body.op .wrap>.grid:not(#opView),body.op .wrap>section:not(#opView){display:none
 #novBox .nv.novo{background:var(--surface2);border-radius:8px}
 #novBox .new{font-size:10px;font-weight:800;color:#fff;background:var(--accent);border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:1px}
 #novList{max-height:260px;overflow-y:auto} #novBox a{color:var(--accent)}
+/* confiança em palavras: cara ou coroa fica cinza, para não parecer sinal */
+.probbox.flat .side{background:var(--surface2);border-color:var(--border)}
+.probbox.flat .side .lbl,.probbox.flat .side .big{color:var(--faint)}
+.split.flat i{background:var(--border)!important}
+.hz.flat .n b{color:var(--faint)!important}
+.fz{display:inline-block;font-size:10px;font-weight:800;letter-spacing:.4px;border-radius:6px;padding:2px 7px;border:1px solid var(--border);color:var(--faint);white-space:nowrap}
+.fz.forte{color:#fff;background:var(--accent);border-color:var(--accent)} .fz.mod{color:var(--accent);border-color:var(--accent)}
+#agora{border-width:2px}
+#agora .ah{font-size:clamp(18px,2.4vw,24px);font-weight:800;line-height:1.25}
+#agora.u{border-color:var(--up);background:linear-gradient(0deg,var(--up-bg),var(--up-bg)),var(--surface)} #agora.u .ah{color:var(--up)}
+#agora.d{border-color:var(--down);background:linear-gradient(0deg,var(--down-bg),var(--down-bg)),var(--surface)} #agora.d .ah{color:var(--down)}
+#agora ul{margin:8px 0 0;padding-left:18px} #agora li{margin:4px 0}
 .warnbox{background:var(--surface);border:1px solid var(--warn);color:var(--warn);border-radius:10px;padding:8px 12px;margin-bottom:10px;font-size:13px}
 .alert{border-radius:10px;padding:7px 12px;margin-bottom:6px;border:1px solid;display:flex;gap:10px;align-items:flex-start}
 .alert .ic{font-size:18px;line-height:1.3} .alert b{font-size:14px} .alert .small{opacity:.9}
@@ -140,6 +152,7 @@ footer{margin-top:20px;color:var(--muted);font-size:12px}
 </header>
 <div id="alerts"></div>
 <div id="warn"></div>
+<div class="card" id="agora" style="margin-bottom:12px"><h2 style="margin-bottom:6px">Agora</h2><div class="ah" id="agoraH">—</div><ul id="agoraL" class="small"></ul></div>
 <div class="card" id="novBox" style="margin-bottom:12px">
   <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="margin:0">🔔 Novidades <span id="novCount" class="muted" style="text-transform:none;letter-spacing:0"></span></h2><span class="sp"></span>
     <span class="small muted">Som:</span><div class="seg" id="somSeg"></div><button id="novSeen">Marcar como visto</button></div>
@@ -266,7 +279,7 @@ footer{margin-top:20px;color:var(--muted);font-size:12px}
     <table id="ny"></table>
     <div class="small muted" style="margin-top:6px">Diferença positiva: o papel em NY subiu mais que o local convertido em dólar — o estrangeiro está mais otimista que o mercado doméstico.</div>
     <h3 style="margin-top:18px">Juros e câmbio oficiais (Banco Central)</h3><div class="tiles" id="bcb"></div>
-    <h3 style="margin-top:18px">Placar ao vivo das previsões</h3><table id="score"></table>
+    <h3 style="margin-top:18px">Placar ao vivo das previsões</h3><table id="score"></table><div id="saudeFull"></div>
     <div class="small muted" style="margin-top:6px">Cada previsão é gravada antes do resultado e conferida depois contra o preço real.</div>
   </div>
 </section>
@@ -338,7 +351,7 @@ function render(){
   // Nesses horizontes o destaque mostra a FAIXA (máximo e mínimo prováveis), que serve para alvo e stop.
   const faixa=false;   // o usuário prefere ver sempre a porcentagem; a faixa de 80% continua no quadro abaixo do destaque
   const dd=asset==="WIN"?0:1;
-  $("pUp").classList.toggle("range",faixa); $("pDown").classList.toggle("range",faixa);
+  $("pUp").classList.toggle("range",faixa); $("pDown").classList.toggle("range",faixa); document.querySelector(".probbox").classList.remove("flat"); $("splitA").parentElement.classList.remove("flat");
   if(faixa){
     $("lblUp").textContent=`▲ MÁXIMO PROVÁVEL EM ${R.horizonte.toUpperCase()}`; $("lblDown").textContent=`▼ MÍNIMO PROVÁVEL EM ${R.horizonte.toUpperCase()}`;
     $("pUp").textContent=nf(R.f80_max,dd); $("pDown").textContent=nf(R.f80_min,dd);
@@ -348,10 +361,11 @@ function render(){
     $("conf").textContent=`Em ${R.f80_n?nf(R.f80_n,0):"milhares de"} casos fora da amostra, o preço ficou dentro desta faixa em ${R.f80_cobertura!=null?nf(R.f80_cobertura*100,0):"~80"}% das vezes (a ±${nf((R.f80_max-R.f80_min)/2,dd)} pontos do preço atual). Use para alvo e stop. A direção nos próximos ${R.horizonte} acertou só ${R.oos_acerto!=null?nf(R.oos_acerto*100,0):"~50"}%: cara ou coroa.`+(R.nota?" · "+R.nota:"");
   }else{
     $("lblUp").textContent="▲ PROBABILIDADE DE ALTA"; $("lblDown").textContent="▼ PROBABILIDADE DE QUEDA";
+    const FZ=forca(R); document.querySelector(".probbox").classList.toggle("flat",FZ.k==="flat"); $("splitA").parentElement.classList.toggle("flat",FZ.k==="flat");
     $("pUp").textContent=Math.round(R.p_alta*100)+"%"; $("pDown").textContent=Math.round(R.p_queda*100)+"%";
     $("splitA").style.width=(R.p_alta*100)+"%"; $("splitB").style.width=(R.p_queda*100)+"%";
-    const sg=$("sinal"); sg.textContent=(R.p_alta>=.55?"▲ ":R.p_alta<=.45?"▼ ":"■ ")+R.sinal; sg.className="tag "+(R.p_alta>=.55?"u":R.p_alta<=.45?"d":"");
-    $("conf").textContent=(R.validado?"✔ ":"⚪ ")+R.confianca+(R.nota?" · "+R.nota:"");
+    const sg=$("sinal"); sg.textContent=FZ.k==="flat"?"■ CARA OU COROA — sem vantagem":(R.p_alta>=.55?"▲ ":R.p_alta<=.45?"▼ ":"■ ")+R.sinal; sg.className="tag "+(FZ.k==="flat"?"":R.p_alta>=.55?"u":R.p_alta<=.45?"d":"");
+    $("conf").innerHTML=fzChip(FZ)+" "+esc(FZ.d)+" · "+esc((R.validado?"✔ ":"⚪ ")+R.confianca+(R.nota?" · "+R.nota:""));
   }
   const f=R.faixas, d=dec();
   $("heroKv").innerHTML=[
@@ -410,12 +424,12 @@ function render(){
   }else $("gapBox").innerHTML='<span class="muted">histórico intraday insuficiente para simular</span>';
   // ---- quadro
   $("boardName").textContent=A.nome;
-  $("board").innerHTML=rows.map(r=>`<button class="hz ${r.horizonte===hz?"sel":""}" data-h="${esc(r.horizonte)}"><div class="t">${esc(r.horizonte)}</div><div class="a">${esc(r.alvo)}</div>
+  $("board").innerHTML=rows.map(r=>`<button class="hz ${r.horizonte===hz?"sel":""} ${forca(r).k==="flat"?"flat":""}" data-h="${esc(r.horizonte)}"><div class="t">${esc(r.horizonte)}</div><div class="a">${esc(r.alvo)}</div>
     ${false
       ?`<div class="n rng"><b class="up">▲ ${nf(r.f80_max,dec())}</b><b class="down">▼ ${nf(r.f80_min,dec())}</b></div>
         <div class="s">faixa de 80% · acertou ${r.f80_cobertura!=null?nf(r.f80_cobertura*100,0):"~80"}% · direção 50/50</div>`
       :`<div class="n"><b class="up">▲${Math.round(r.p_alta*100)}%</b><b class="down">▼${Math.round(r.p_queda*100)}%</b></div>
-        <div class="s">${esc(r.sinal)} · ${r.validado?"✔ validado":"⚪ não validado"}${r.oos_acerto!=null?" · acerto "+nf(r.oos_acerto*100,0)+"%":""}</div>`}</button>`).join("");
+        <div class="s">${fzChip(forca(r))}${r.oos_acerto!=null?" acerto "+nf(r.oos_acerto*100,0)+"%":""}</div>`}</button>`).join("");
   $("board").querySelectorAll(".hz").forEach(b=>b.onclick=()=>{hz=b.dataset.h;hzManual=true;render();window.scrollTo({top:0,behavior:"smooth"})});
   // ---- confronto
   const C=A.confronto;
@@ -430,7 +444,8 @@ function render(){
   // ---- leitura
   $("read").innerHTML=(S.leitura||[]).map(x=>`<li>${esc(x)}</li>`).join("");
   paintLive();
-  renderAlerts(); renderNov(); renderOp(); renderSynth(); renderAI(); renderBC(); renderAgenda(); renderAnalysts();
+  $("saudeFull").innerHTML=renderSaude();
+  renderAgora(); renderAlerts(); renderNov(); renderOp(); renderSynth(); renderAI(); renderBC(); renderAgenda(); renderAnalysts();
   renderNews(); renderIntl(); renderB3Summary();
   $("foot").textContent=S.aviso_legal;
 }
@@ -516,11 +531,12 @@ function renderOp(){
   const pl=(S.placar||[]).find(x=>x.ativo==="WIN"&&x.horizonte==="Gap sinal forte");
   g+=`<p class="muted">Placar ao vivo (operações de papel desde que o painel roda): ${pl&&pl.n?`${pl.n} operações, ${nf(pl.acerto*100,0)}% de acerto`:"nenhuma operação encerrada ainda"}${pl&&pl.pendentes?` · ${pl.pendentes} em andamento`:""}.</p>`;
   if(!G.comprovado&&G.historico)g+='<span class="chip">⚪ sem lucro comprovado no histórico atual: não gera sinal</span>';
-  $("opGap").innerHTML=g;
+  $("opGap").innerHTML=g+renderSaude();
   const hzn=S.mercado_aberto?"Fecho de hoje":"Abertura";
   $("opPrevT").textContent=S.mercado_aberto?"Fecho de hoje — fecha acima ou abaixo do preço de agora?":"Abertura — abre acima ou abaixo do último fechamento?";
   $("opPrev").innerHTML=Object.values(S.ativos).map(A=>{const R=A.prob.find(r=>r.horizonte===hzn);if(!R)return `<p class="muted">${esc(A.nome)}: sem previsão de ${esc(hzn.toLowerCase())}</p>`;
-    return `<h3>${esc(A.nome)}</h3><div class="opbig"><div style="background:var(--up-bg)"><span class="up small">▲ ALTA</span><b class="up">${Math.round(R.p_alta*100)}%</b></div><div style="background:var(--down-bg)"><span class="down small">▼ QUEDA</span><b class="down">${Math.round(R.p_queda*100)}%</b></div></div>
+    const FZ=forca(R);
+    return `<h3>${esc(A.nome)} ${fzChip(FZ)}</h3><div class="opbig" style="${FZ.k==="flat"?"filter:grayscale(1);opacity:.6":""}"><div style="background:var(--up-bg)"><span class="up small">▲ ALTA</span><b class="up">${Math.round(R.p_alta*100)}%</b></div><div style="background:var(--down-bg)"><span class="down small">▼ QUEDA</span><b class="down">${Math.round(R.p_queda*100)}%</b></div></div>
       <div class="small muted">${R.validado?"✔ validado":"⚪ não validado"}${R.oos_acerto!=null?" · acerto medido "+nf(R.oos_acerto*100,0)+"%":""}${R.oos_n?" em "+nf(R.oos_n)+" previsões":""}${R.oos_acerto_conv!=null?" · "+nf(R.oos_acerto_conv*100,0)+"% quando passa de 55/45":""}</div>`}).join("");
   const ev=((S.agenda||{}).eventos||[]).filter(e=>e.dias<=1&&(e.impacto==="alto"||e.impacto==="muito alto"));
   const av=(S.alertas||[]).filter(a=>["BANCO CENTRAL","MOVIMENTO BRUSCO","DADO DIVULGADO","ALERTA"].includes(a.nivel));
@@ -566,6 +582,38 @@ function renderNov(){
   if(document.hidden)flashTitle(fresh.length);
 }
 $("novSeen").onclick=()=>{(S.novidades||[]).forEach(n=>novSeen.add(n.chave));novSave();renderNov()};
+// força da previsão: junta o acerto medido fora da amostra com a probabilidade de agora
+function forca(R){const a=R.oos_acerto,p=Math.max(R.p_alta,R.p_queda);
+  if(a==null||!R.validado||a<.55||p<.55)return{k:"flat",t:"CARA OU COROA",d:a!=null&&a<.55?`acertou só ${nf(a*100,0)}% no teste: sem vantagem`:p<.55?"probabilidade muito perto de 50%":"sem acerto comprovado"};
+  if(a>=.75&&p>=.65)return{k:"forte",t:"CONFIANÇA FORTE",d:`acertou ${nf(a*100,0)}% no teste`};
+  return{k:"mod",t:"CONFIANÇA MODERADA",d:`acertou ${nf(a*100,0)}% no teste`}}
+const fzChip=f=>`<span class="fz ${f.k}" title="${esc(f.d)}">${f.t}</span>`;
+function renderAgora(){
+  const W=S.ativos.WIN,G=(W&&W.gap)||{},T=G.hoje,PR=G.pre,d0=v=>nf(v,0),L=[];let h="",tone="";
+  if(T&&T.operar&&G.comprovado){tone=T.lado>0?"u":"d";
+    h=`🎯 GAP FORTE ATIVO: ${T.lado>0?"COMPRADO":"VENDIDO"} desde ${d0(T.abertura)} até o fechamento`+(T.resultado_rs!=null?` · agora ${T.resultado_rs>=0?"+":""}${rs(T.resultado_rs)} por contrato`:"");
+    L.push(`Stop só de proteção em ${d0(T.stop_preco)}. A regra testada é segurar até o fechamento.`);}
+  else if(T&&T.operar)h="Sinal de gap pelas regras, mas sem lucro comprovado no histórico deste computador: fique de fora";
+  else if(!S.mercado_aberto&&PR&&G.comprovado){tone=PR.lado>0?"u":"d";
+    h=`Próxima abertura: ${PR.lado>0?"COMPRA":"VENDA"} só se o mini índice abrir ${PR.dia_de_alta?"acima":"abaixo"} de ${d0(PR.gatilho)}`+(PR.situacao?` · pelo exterior, sinal forte ${PR.situacao}`:"");}
+  else h=S.mercado_aberto?"Sem sinal com vantagem comprovada agora: fique de fora ou opere só o seu plano":"Pregão fechado: sem gap forte armado para a próxima abertura";
+  const hzn=S.mercado_aberto?"Fecho de hoje":"Abertura";
+  Object.values(S.ativos).forEach(A=>{const R=A.prob.find(r=>r.horizonte===hzn);if(!R)return;const f=forca(R),up=R.p_alta>=.5;
+    L.push(`${esc(A.nome)} — ${hzn.toLowerCase()}: `+(f.k==="flat"?`<span class="muted">${Math.round(R.p_alta*100)}% × ${Math.round(R.p_queda*100)}%, sem lado definido</span> `:
+      `<b class="${up?"up":"down"}">${up?"▲ acima":"▼ abaixo"} ${hzn==="Abertura"?"do último fechamento":"do fechamento anterior"} (${Math.round(Math.max(R.p_alta,R.p_queda)*100)}%)</b> `)+fzChip(f))});
+  const nowH=new Date().toTimeString().slice(0,5);
+  const ev=((S.agenda||{}).eventos||[]).filter(e=>e.dias===0&&(e.impacto==="alto"||e.impacto==="muito alto")&&(!e.hora||e.hora>=nowH));
+  if(ev.length)L.push("📅 Hoje: "+ev.slice(0,3).map(e=>`<b>${esc(e.hora||"")}</b> ${esc(e.evento)}`).join(" · ")+" — perto do horário a volatilidade sobe.");
+  const fresh=(S.novidades||[]).filter(n=>n.importante&&Date.now()/1000-n.ts<15*60);
+  if(fresh.length)L.push(`${esc(fresh[0].icone||"🔔")} Há ${fresh.length} aviso${fresh.length>1?"s":""} importante${fresh.length>1?"s":""} nos últimos 15 min: ${esc(fresh[0].titulo)}`);
+  (S.saude||[]).filter(r=>r.nivel<0).forEach(r=>L.push(`<b class="down">⚠ ${esc(r.horizonte)} (${esc(r.ativo)}) abaixo do esperado ao vivo</b>: ${esc(r.texto)}.`));
+  $("agora").className="card "+tone;$("agoraH").innerHTML=h;$("agoraL").innerHTML=L.map(x=>`<li>${x}</li>`).join("");
+}
+function renderSaude(){
+  const R=S.saude||[];if(!R.length)return"";
+  const ic=r=>r.nivel>0?'<b class="up">✔</b>':r.nivel<0?'<b class="down">⚠</b>':'<span class="faint">○</span>';
+  return `<h3>Conferência ao vivo × teste</h3><table class="small" style="width:100%"><tbody>`+R.map(r=>`<tr><td>${ic(r)} ${esc(r.horizonte)} · ${esc(r.ativo)}</td><td class="${r.nivel<0?"down":r.nivel>0?"up":"muted"}">${esc(r.status)}</td><td class="muted">${esc(r.texto)}</td></tr>`).join("")+
+    `</tbody></table><p class="small faint">Compara as últimas ${R[0]?20:""} previsões conferidas com o acerto que o teste prometia. Só acusa problema quando acertar tão pouco por azar seria muito improvável (menos de 5%).</p>`}
 function renderAlerts(){
   const OPN=["ALERTA","ESTRATÉGIA","BANCO CENTRAL","MOVIMENTO BRUSCO","DADO DIVULGADO"];
   const A=(S.alertas||[]).filter(a=>!opMode||OPN.includes(a.nivel)),L=S.limiares||{alerta:.9,atencao:.75};

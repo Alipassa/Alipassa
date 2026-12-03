@@ -1033,6 +1033,15 @@ class Engine:
         al.sort(key=lambda x: (prio.get(x["nivel"], 4), -x["prob"]))
         state["bc_eventos"] = self.mem.bc_events(15)
         state["bc_resumo"] = bc_watch.summary(self.mem.bc_events(500))
+        try:
+            state["saude"] = self.saude(ativos)
+        except Exception:  # noqa: BLE001
+            state["saude"] = []
+        for r in state["saude"]:
+            if r["nivel"] < 0:
+                al.append({"nivel": "ATENÇÃO", "lado": 0, "ativo": r["ativo"], "prob": 0.0, "horizonte": r["horizonte"],
+                           "titulo": f"{TARGETS[r['ativo']].name}: {r['horizonte']} está acertando abaixo do esperado ao vivo",
+                           "texto": r["texto"] + ".", "chave": f"saude|{r['ativo']}|{r['horizonte']}|{today}"})
         state["alertas"] = al
         try:
             self._novidades(al, news_state, now)
@@ -1187,6 +1196,26 @@ class Engine:
                         self.mem.resolve(k, hz, due, d.close[d.dates.index(due) + n], ref)
             elif row["tipo"] == "intraday" and is_open and bars5:
                 self.mem.record(k, hz, str(int(base_ts)), bars5[-1][4], row["p_alta"])
+            elif row["tipo"] == "abertura" and not is_open and complete:
+                # vale a última previsão antes da abertura: substitui até o pregão abrir
+                self.mem.record(k, "Abertura", d.dates[-1], d.close[-1], row["p_alta"], replace=True)
+            elif row["tipo"] == "sessao" and is_open and row.get("ref"):
+                h = brt(time.time()).hour
+                if h in self.FECHO_CHECK:            # duas fotos por pregão: às 11h e às 14h
+                    self.mem.record(k, "Fecho de hoje", f"{brt(time.time()).strftime('%Y-%m-%d')}|{h}", row["ref"], row["p_alta"])
+        # abertura: confere com o primeiro negócio do pregão seguinte
+        if bars5:
+            opens = {}
+            for ss in M.sessions_gap(bars5, 2 * 3600):
+                opens.setdefault(brt(ss[0][0]).strftime("%Y-%m-%d"), ss[0][1])
+            for due, ref, _p in self.mem.pending(k, "Abertura"):
+                nxt = sorted(x for x in opens if x > due)
+                if nxt:
+                    self.mem.resolve(k, "Abertura", due, opens[nxt[0]], ref)
+        for due, ref, _p in self.mem.pending(k, "Fecho de hoje"):
+            day = due.split("|")[0]
+            if day in closes and day <= last_done:
+                self.mem.resolve(k, "Fecho de hoje", due, closes[day], ref)
         if bars5:
             by_ts = {int(b[0]): b[4] for b in bars5[-400:]}
             last_ts = int(bars5[-1][0])
@@ -1197,6 +1226,45 @@ class Engine:
                         self.mem.resolve(k, hz, due, by_ts[target], ref)
                     elif last_ts - target > 6 * 3600:
                         self.mem.resolve(k, hz, due, ref, ref)   # sem barra no alvo (fim de pregão): descarta como empate
+
+    FECHO_CHECK = (11, 14)
+    SAUDE_JANELA = 20          # últimas previsões conferidas usadas na comparação
+    SAUDE_MIN = 8              # abaixo disso: poucos dados para julgar
+
+    def saude(self, ativos: dict) -> list[dict]:
+        """Conferência automática: o acerto ao vivo das previsões que valem está dentro do esperado pelo teste?
+
+        Esperado = média da confiança registrada em cada previsão (max(p, 1−p)); no gap forte, o acerto do histórico.
+        Abaixo do esperado = a chance de acertar tão pouco por azar, se o teste estivesse certo, é menor que 5 %."""
+        out = []
+        alvo = [("WIN", "Gap sinal forte"), ("WIN", "Abertura"), ("WDO", "Abertura"), ("WIN", "Fecho de hoje"),
+                ("WDO", "Fecho de hoje"), ("WIN", "Diário"), ("WDO", "Diário")]
+        for k, hz in alvo:
+            rows = self.mem.resolved(k, hz, self.SAUDE_JANELA)
+            n = len(rows)
+            hits = sum(1 for p, o in rows if (p >= 0.5) == (o == 1))
+            if hz == "Gap sinal forte":
+                fo = (((ativos.get(k) or {}).get("gap") or {}).get("forte") or {})
+                esp = fo.get("acerto_bruto")
+            else:
+                esp = st.mean([max(p, 1 - p) for p, _o in rows]) if rows else None
+            r = {"ativo": k, "horizonte": hz, "n": n, "acertos": hits, "acerto": hits / n if n else None, "esperado": esp}
+            if n < self.SAUDE_MIN or esp is None:
+                r.update(status="poucos dados", nivel=0, texto=f"{n} de {self.SAUDE_MIN} previsões conferidas para julgar")
+            else:
+                cdf = sum(math.comb(n, i) * esp ** i * (1 - esp) ** (n - i) for i in range(hits + 1))
+                r["p_azar"] = cdf
+                if cdf < 0.05:
+                    r.update(status="abaixo do esperado", nivel=-1,
+                             texto=f"acertou {hits} de {n}; o teste prometia ~{esp * 100:.0f}%. Tão pouco acerto por azar teria "
+                                   f"só {cdf * 100:.1f}% de chance: pode ter deixado de funcionar — reduza ou pause")
+                elif hits / n >= esp - 0.1:
+                    r.update(status="dentro do esperado", nivel=1, texto=f"acertou {hits} de {n} (teste: ~{esp * 100:.0f}%)")
+                else:
+                    r.update(status="um pouco abaixo", nivel=0,
+                             texto=f"acertou {hits} de {n} (teste: ~{esp * 100:.0f}%) — ainda dentro do que o azar explica")
+            out.append(r)
+        return out
 
     @staticmethod
     def _narrative(s: dict) -> list[str]:

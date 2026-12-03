@@ -73,6 +73,12 @@ class Memory:
                  "acerto": (agg[(a, h)][1] / agg[(a, h)][0]) if agg.get((a, h), [0])[0] else None,
                  "pendentes": pend.get((a, h), 0)} for a, h in keys]
 
+    def resolved(self, asset: str, horizon: str, limit: int = 20) -> list[tuple[float, int]]:
+        """Últimas previsões ao vivo já conferidas e com lado definido: [(p_alta, resultado 1/0)], mais recentes primeiro."""
+        with self.lock:
+            return self.db.execute("SELECT p_up, outcome FROM forecasts WHERE asset=? AND horizon=? AND outcome IN (0,1) "
+                                   "AND ABS(p_up - 0.5) >= 0.005 ORDER BY made_ts DESC LIMIT ?", (asset, horizon, limit)).fetchall()
+
     def recent(self, limit: int = 30) -> list[dict]:
         with self.lock:
             rows = self.db.execute("SELECT asset, horizon, made_ts, due_key, ref, p_up, outcome, final FROM forecasts "
