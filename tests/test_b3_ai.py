@@ -1077,6 +1077,16 @@ class FakeMT5Ticks:
     def symbol_select(self, sym, on):
         return sym.startswith("WIN")
 
+    def last_error(self):
+        return (1, "ok")
+
+    def terminal_info(self):
+        return None
+
+    def copy_ticks_from(self, sym, a, n, how):
+        from datetime import timedelta
+        return self.copy_ticks_range(sym, a, a + timedelta(hours=12), how)[:n]
+
     def copy_rates_range(self, sym, tf, a, b):
         return self.np.array([(0, 1e6 if sym == "WINZ26" else 10.0)], dtype=[("time", "i8"), ("real_volume", "f8")])
 
@@ -1161,6 +1171,19 @@ class FluxoTest(unittest.TestCase):
         self.assertEqual(a["primeiro_minuto"], 540)                              # o trecho das 9h foi buscado de novo
         self.assertEqual(a["compras"], 3 * 122)
         self.assertEqual(a["preco_abertura"], 170000)
+
+    def test_diagnostico_e_dia_guardado(self):
+        import tempfile, time as _t
+        from unittest import mock
+        from b3_ai import fluxo
+        with mock.patch.object(_t, "sleep", lambda *_: None):
+            txt = fluxo.diagnose(FakeMT5Ticks(), -3.0, days=2)
+        self.assertIn("primeiro 09:00:00", txt)
+        with tempfile.TemporaryDirectory() as d:
+            bk = [{"m": 540, "o": 1, "h": 1, "l": 1, "c": 1, "vb": 1, "vs": 0, "bb": 0, "bs": 0, "n": 1}]
+            fluxo.save_live(d, "2026-12-03", "WINZ26", "B3", bk)
+            fluxo.save_live(d, "2026-12-03", "WINZ26", "B3", bk[:0])
+            self.assertEqual(fluxo.load_days(d)[0]["fonte"], "painel ao vivo")
 
     def test_estudo_sem_efeito_nao_aprova(self):
         import random

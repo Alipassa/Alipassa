@@ -1351,6 +1351,9 @@ class Engine:
             return out
         bk = live.pop("buckets")
         out.update(live)
+        if time.time() - getattr(self, "_flow_saved", 0) > 600 or live["minuto"] >= fluxo.FECHA:
+            self._flow_saved = time.time()                    # guarda o dia a cada 10 min (e no fim do pregão)
+            fluxo.save_live(self.data_dir, self._live_flow.day, live.get("simbolo", ""), live.get("lado"), bk)
         acc, curva = 0.0, []                     # saldo acumulado e preço a cada 5 min, para o gráfico
         for b in bk:
             acc += b["vb"] - b["vs"]

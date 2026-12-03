@@ -340,3 +340,8 @@ O saldo entre os dois mostra quem está empurrando o preço.
 - **Gráfico do fluxo** (abaixo do quadro de probabilidades, no mini índice): saldo acumulado de agressão do dia (área verde acima
   de zero, vermelha abaixo), o preço do mini (linha azul, escala à direita) e o saldo de cada 5 min (barras). Preço e saldo indo
   para lados opostos = divergência (alguém absorvendo a agressão). É contexto; só vira sinal com regra aprovada no estudo.
+- **Histórico de negócios no MetaTrader**: o terminal baixa os negócios antigos do servidor da corretora sob demanda, e a 1ª pedida
+  pode voltar vazia ou só com parte do dia. A coleta insiste em cada dia (e tenta também pela contagem). O painel em tempo real
+  **guarda o fluxo de cada dia em que fica aberto** em `dados/fluxo/`, então o histórico para o estudo cresce sozinho mesmo que o
+  terminal não entregue o passado. `diagnostico_fluxo.bat` (`python -m b3_ai --fonte mt5 fluxo-diagnostico`) mostra, dia a dia,
+  o que o terminal entrega: quantidade de negócios, primeiro e último horário, proporção com lado agressor e o erro, se houver.

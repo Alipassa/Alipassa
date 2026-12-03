@@ -181,7 +181,83 @@ def load_days(data_dir: str) -> list[dict]:
     return out
 
 
-def collect(mt5: Any, data_dir: str, days: int = 120, log=print, offset_h: float = -3.0) -> dict:
+def fetch_day(mt5: Any, sym: str, day0: datetime, wait: float = 2.0) -> Any:
+    """Negócios de um pregão (day0 = 0h do dia no horário do servidor). O terminal baixa o histórico de negócios do servidor da
+    corretora sob demanda: a 1ª pedida pode voltar vazia ou só com parte do dia. Insiste algumas vezes e, se ainda faltar o começo,
+    tenta também pela contagem (copy_ticks_from)."""
+    import time
+    a, b = day0 + timedelta(hours=8, minutes=50), day0 + timedelta(hours=18, minutes=40)
+    best = None
+    for k in range(4):
+        t = mt5.copy_ticks_range(sym, a, b, mt5.COPY_TICKS_TRADE)
+        if t is not None and len(t) and (best is None or len(t) > len(best)):
+            best = t
+        c = _columns(best) if best is not None else None
+        if c and (c[0][0] - int(a.timestamp())) < 30 * 60:      # já começa perto da abertura
+            return best
+        if wait and k < 3:
+            time.sleep(wait * (k + 1))
+    try:
+        t = mt5.copy_ticks_from(sym, a, 4_000_000, mt5.COPY_TICKS_TRADE)
+        if t is not None and len(t):
+            c = _columns(t)
+            keep = [i for i, x in enumerate(c[0]) if x < int(b.timestamp())]
+            if len(keep) > (len(best) if best is not None else 0):
+                best = t[: keep[-1] + 1] if hasattr(t, "dtype") else [t[i] for i in keep]
+    except Exception:  # noqa: BLE001
+        pass
+    return best
+
+
+def diagnose(mt5: Any, offset_h: float, days: int = 8) -> str:
+    """O que o MetaTrader entrega de negócios do mini índice: por dia, contrato, quantidade, primeiro e último negócio, erro."""
+    import time
+    srv = timedelta(hours=offset_h + 3)
+    L = [f"Diagnóstico do fluxo — {datetime.now():%d/%m/%Y %H:%M}", f"fuso do servidor detectado: UTC{offset_h:+.0f}"]
+    try:
+        ti = mt5.terminal_info()
+        L.append(f"terminal: {getattr(ti, 'name', '?')} · conectado={getattr(ti, 'connected', '?')} · "
+                 f"máx. barras no gráfico={getattr(ti, 'maxbars', '?')}")
+    except Exception:  # noqa: BLE001
+        pass
+    today = date.today()
+    n = 0
+    for back in range(0, 40):
+        d = today - timedelta(days=back)
+        if not cal.is_b3_day(d):
+            continue
+        n += 1
+        if n > days:
+            break
+        t0 = datetime(d.year, d.month, d.day, tzinfo=timezone.utc) + srv
+        for sym in win_contracts(d):
+            ok = mt5.symbol_select(sym, True)
+            if not ok:
+                L.append(f"{d} {sym}: símbolo não disponível ({mt5.last_error()})")
+                continue
+            for k in range(3):
+                t = mt5.copy_ticks_range(sym, t0 + timedelta(hours=8, minutes=50), t0 + timedelta(hours=18, minutes=40), mt5.COPY_TICKS_TRADE)
+                c = _columns(t)
+                if c:
+                    fl = sum(1 for f in c[3] if int(f) & (FLAG_BUY | FLAG_SELL))
+                    f0 = datetime.fromtimestamp(c[0][0], tz=timezone.utc).strftime("%H:%M:%S")
+                    f1 = datetime.fromtimestamp(c[0][-1], tz=timezone.utc).strftime("%H:%M:%S")
+                    L.append(f"{d} {sym} tentativa {k + 1}: {len(c[0]):,} negócios, primeiro {f0}, último {f1} (horário do servidor), "
+                             f"com lado agressor {fl / len(c[0]) * 100:.0f}%".replace(",", "."))
+                else:
+                    L.append(f"{d} {sym} tentativa {k + 1}: nenhum negócio ({mt5.last_error()})")
+                time.sleep(2)
+            try:
+                t = mt5.copy_ticks_from(sym, t0 + timedelta(hours=8, minutes=50), 100, mt5.COPY_TICKS_TRADE)
+                c = _columns(t)
+                L.append(f"{d} {sym} pela contagem: " + (f"primeiro negócio {datetime.fromtimestamp(c[0][0], tz=timezone.utc):%d/%m %H:%M:%S}"
+                                                         if c else f"nada ({mt5.last_error()})"))
+            except Exception as e:  # noqa: BLE001
+                L.append(f"{d} {sym} pela contagem: erro {e}")
+    return "\n".join(L)
+
+
+def collect(mt5: Any, data_dir: str, days: int = 120, log=print, offset_h: float = -3.0, wait: float = 2.0) -> dict:
     """Baixa os pregões que faltam (até `days` dias corridos para trás). `mt5` é o módulo MetaTrader5 já inicializado;
     `offset_h` é o fuso do servidor (B3: -3, horário de Brasília)."""
     srv = timedelta(hours=offset_h + 3)           # horário do servidor = Brasília + srv
@@ -210,11 +286,12 @@ def collect(mt5: Any, data_dir: str, days: int = 120, log=print, offset_h: float
         if not best:
             empty += 1
             continue
-        ticks = mt5.copy_ticks_range(best, t0 + srv + timedelta(hours=8, minutes=50), t0 + srv + timedelta(hours=18, minutes=40),
-                                     mt5.COPY_TICKS_TRADE)
+        ticks = fetch_day(mt5, best, t0 + srv, wait=wait)
         ag = aggregate_ticks(ticks, shift)
         if not ag["buckets"]:
             empty += 1
+            if back <= 10 or empty <= 3:
+                log(f"  {d.isoformat()} {best}: o MetaTrader não entregou negócios ({mt5.last_error()})")
             continue
         lado.add(ag["lado"])
         rec = {"data": d.isoformat(), "simbolo": best, "lado": ag["lado"], "buckets": ag["buckets"]}
@@ -222,7 +299,8 @@ def collect(mt5: Any, data_dir: str, days: int = 120, log=print, offset_h: float
             with open(path, "w", encoding="utf-8") as fh:
                 json.dump(rec, fh)
         got += 1
-        log(f"  {d.isoformat()} {best}: {sum(b['n'] for b in ag['buckets']):,} negócios".replace(",", "."))
+        bk = ag["buckets"]
+        log(f"  {d.isoformat()} {best}: {sum(b['n'] for b in bk):,} negócios, de {hm(bk[0]['m'])} a {hm(bk[-1]['m'] + 5)}".replace(",", "."))
     return {"baixados": got, "ja_tinha": skipped, "sem_dados": empty, "lado": sorted(x for x in lado if x)}
 
 
@@ -414,6 +492,23 @@ def load_study(data_dir: str) -> Optional[dict]:
 
 
 # ============================================================================= ao vivo
+def save_live(data_dir: str, day: str, sym: str, lado: Optional[str], buckets: list[dict]) -> None:
+    """O painel guarda o fluxo do dia enquanto roda: o histórico cresce mesmo que o MetaTrader não entregue os dias antigos."""
+    if not buckets:
+        return
+    path = os.path.join(_dir(data_dir), f"WIN_{day}.json")
+    try:
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as fh:
+                old = json.load(fh)
+            if old.get("buckets") and old["buckets"][0]["m"] <= buckets[0]["m"] and len(old["buckets"]) >= len(buckets):
+                return                                   # o que já está guardado é mais completo
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump({"data": day, "simbolo": sym, "lado": lado, "buckets": buckets, "fonte": "painel ao vivo"}, fh)
+    except (OSError, ValueError):
+        pass
+
+
 class LiveFlow:
     """Saldo de agressão do pregão de hoje, lido do MetaTrader aos poucos (só os negócios novos a cada ciclo)."""
 

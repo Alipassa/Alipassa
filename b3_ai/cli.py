@@ -157,6 +157,24 @@ def cmd_fluxo(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_fluxo_diag(args: argparse.Namespace) -> int:
+    from . import fluxo
+    from .data import mt5 as mt5feed
+    feed = mt5feed.MT5Feed()
+    feed.connect()
+    try:
+        text = fluxo.diagnose(feed.mt5, feed.offset_h)
+    finally:
+        feed.close()
+    os.makedirs(args.saida, exist_ok=True)
+    path = os.path.join(args.saida, "fluxo_diagnostico.txt")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    print(text)
+    print(f"\ngravado em {path}")
+    return 0
+
+
 def cmd_gap_ativos(args: argparse.Namespace) -> int:
     from . import simulate
     text = simulate.run_gap_assets(_engine(args), args.acoes)
@@ -336,6 +354,9 @@ def main(argv: list[str] | None = None) -> int:
     fx.add_argument("--saida", default="relatorios")
     fx.add_argument("--dias", type=int, default=150, help="quantos dias corridos para trás buscar")
     fx.set_defaults(func=cmd_fluxo)
+    fd = sub.add_parser("fluxo-diagnostico", help="mostra o que o MetaTrader entrega de negócios do mini índice (para o estudo do fluxo)")
+    fd.add_argument("--saida", default="relatorios")
+    fd.set_defaults(func=cmd_fluxo_diag)
     ga = sub.add_parser("gap-ativos", help="testa a devolução de gap nas ações mais negociadas, no índice cheio e no micro S&P")
     ga.add_argument("--saida", default="relatorios")
     ga.add_argument("--acoes", type=int, default=30, help="quantas ações (as mais negociadas)")
