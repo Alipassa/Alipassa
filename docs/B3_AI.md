@@ -337,3 +337,6 @@ O saldo entre os dois mostra quem está empurrando o preço.
 - **No painel** (com o MetaTrader): compradores × vendedores agressivos de hoje, saldo dos últimos 15 min, lotes grandes e o
   saldo de cada meia hora. Sem regra aprovada, fica como contexto (SEM SINAL). Com regra aprovada, o sinal aparece no quadro
   Agora, marcado EM OBSERVAÇÃO, e é gravado e conferido no fechamento (horizonte "Fluxo de agressão" na conferência ao vivo).
+- **Gráfico do fluxo** (abaixo do quadro de probabilidades, no mini índice): saldo acumulado de agressão do dia (área verde acima
+  de zero, vermelha abaixo), o preço do mini (linha azul, escala à direita) e o saldo de cada 5 min (barras). Preço e saldo indo
+  para lados opostos = divergência (alguém absorvendo a agressão). É contexto; só vira sinal com regra aprovada no estudo.

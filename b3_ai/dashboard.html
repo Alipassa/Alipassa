@@ -91,6 +91,8 @@ canvas{width:100%;height:100%;display:block}
 #tip{position:fixed;pointer-events:none;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;font-size:12px;display:none;z-index:9;box-shadow:0 4px 14px rgba(0,0,0,.3)}
 input,select{font:inherit;color:var(--text);background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:6px 10px}
 #opView{display:none}
+.fxc{margin-top:12px}.fxc:empty{display:none}.fxc h3{margin:0 0 4px}.fxc svg{width:100%;height:auto;display:block}
+.fxc .lg{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted)}.fxc .lg i{display:inline-block;width:12px;height:3px;border-radius:2px;margin-right:5px;vertical-align:middle}
 .fxbar{display:flex;height:10px;border-radius:5px;overflow:hidden;margin:6px 0}.fxbar i{display:block}
 .fxh{display:flex;gap:2px;height:64px;margin:8px 0 2px}.fxh div{flex:1;display:flex;flex-direction:column}
 .fxh span{flex:1;display:flex}.fxh .p{align-items:flex-end;border-bottom:1px solid var(--border)}.fxh .n{align-items:flex-start}.fxh b{width:100%}
@@ -198,6 +200,7 @@ footer{margin-top:20px;color:var(--muted);font-size:12px}
     <div class="verdict"><span class="tag" id="sinal">—</span><span id="conf" class="muted"></span></div>
     <div class="kv" id="heroKv"></div>
     <div class="small muted" id="heroWhy" style="margin-top:10px"></div>
+    <div id="fxChart" class="fxc"></div>
   </div>
   <div class="card">
     <h2 id="pxTitle">Cotação</h2>
@@ -398,6 +401,7 @@ function render(){
   if(R.ajuste_exterior&&Math.abs(R.ajuste_exterior)>0.01)why+=`Ajuste pelo exterior depois do fechamento: ${pct(R.ajuste_exterior)}. `;
   if(A.analogo&&R.horizonte==="Diário")why+=`Em ${A.analogo.n} pregões parecidos (mesmo sinal do exterior e do descolamento), o seguinte foi de alta em ${Math.round(A.analogo.p_up*100)}% das vezes.`;
   $("heroWhy").innerHTML=why;
+  $("fxChart").innerHTML=renderFxChart();
   // ---- cotação
   $("pxTitle").textContent=A.nome+" · pregão "+A.data.split("-").reverse().join("/");
   $("px").textContent=nf(A.preco,d); $("pxChg").innerHTML=chg(A.var);
@@ -666,6 +670,34 @@ function renderParecidos(){
   return `<p style="margin:0 0 6px">${P.hipotetico?`Se abrir com o gap esperado pelo exterior (${pct(P.gap_pct)}): `:`Abertura de hoje com gap de ${pct(P.gap_pct)}: `}nos ${P.n} pregões mais parecidos dos últimos ${nf(P.anos,0)} anos, o índice ${lado} (média ${pct(P.media_oc_pct)}); fechou acima do fechamento anterior em ${P.acima_anterior}. ${fzChip(f)}</p>
     <p class="muted" style="margin:0 0 6px">Parecido = tamanho e lado do gap, abrir fora da faixa de ontem, pregão de ontem, tendência de 20 pregões e volatilidade. Conferido em ${nf(V.n)} pregões que o método não viu: acertou o lado ${V.acerto!=null?nf(V.acerto*100,0)+"%":"—"} das vezes${V.acerto_consenso!=null?` (${nf(V.acerto_consenso*100,0)}% quando 70% dos vizinhos concordam)`:""}${V.acerto!=null&&V.acerto<.55?" — por isso fica como cara ou coroa: serve de contexto, não de sinal":""}.</p>
     <details><summary class="muted">Ver os dias</summary><table class="small" style="width:100%"><tbody>`+P.lista.map(x=>`<tr><td>${esc(x.data.split("-").reverse().join("/"))}</td><td>gap ${pct(x.gap_pct)}</td><td>abertura→fecho ${chg(x.oc_pct)}</td><td>dia ${chg(x.cc_pct)}</td></tr>`).join("")+`</tbody></table></details>`}
+function renderFxChart(){
+  const X=S.ativos.WIN&&S.ativos.WIN.fluxo,C=X&&X.curva;
+  if(asset!=="WIN"||!C||C.length<3)return"";
+  const W=640,H=190,pl=6,pr=58,pt=10,pb=22,iw=W-pl-pr,ih=H-pt-pb,m0=540,m1=1105;
+  const x=m=>pl+(Math.min(Math.max(m,m0),m1)-m0)/(m1-m0)*iw;
+  const ds=C.map(c=>c[1]),dmax=Math.max(1,...ds.map(Math.abs)),yd=v=>pt+ih/2-v/dmax*(ih/2);
+  const ps=C.map(c=>c[2]),pmin=Math.min(...ps),pmax=Math.max(...ps),pr_=Math.max(1,pmax-pmin),yp=v=>pt+(pmax-v)/pr_*ih;
+  const bw=Math.max(1.5,iw/((m1-m0)/5)-1.2),bmax=Math.max(1,...C.map(c=>Math.abs(c[3])));
+  // barras: saldo de cada 5 min (fundo, fracas); área: saldo acumulado; linha: preço
+  const bars=C.map(c=>{const h=Math.abs(c[3])/bmax*(ih*0.22),y0=pt+ih/2;return `<rect x="${(x(c[0])-bw/2).toFixed(1)}" y="${(c[3]>=0?y0-h:y0).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(.5,h).toFixed(1)}" fill="var(--${c[3]>=0?"up":"down"})" opacity=".28"/>`}).join("");
+  const line=C.map((c,i)=>`${i?"L":"M"}${x(c[0]).toFixed(1)},${yd(c[1]).toFixed(1)}`).join("");
+  const zero=(pt+ih/2).toFixed(1),last=C[C.length-1];
+  const area=`${line}L${x(last[0]).toFixed(1)},${zero}L${x(C[0][0]).toFixed(1)},${zero}Z`;
+  const pline=C.map((c,i)=>`${i?"L":"M"}${x(c[0]).toFixed(1)},${yp(c[2]).toFixed(1)}`).join("");
+  const hrs=[];for(let h=9;h<=18;h++)hrs.push(`<text x="${x(h*60).toFixed(1)}" y="${H-6}" text-anchor="middle" font-size="10" fill="var(--faint)">${h}h</text><line x1="${x(h*60).toFixed(1)}" x2="${x(h*60).toFixed(1)}" y1="${pt}" y2="${pt+ih}" stroke="var(--border)" stroke-width=".5"/>`);
+  const up=last[1]>=0,sg=v=>(v>0?"+":"")+nf(v,0);
+  const pxl=[pmax,(pmax+pmin)/2,pmin].map(v=>`<text x="${W-pr+6}" y="${(yp(v)+3).toFixed(1)}" font-size="10" fill="var(--accent)">${nf(v,0)}</text>`).join("");
+  return `<h3>Fluxo de agressão hoje — saldo acumulado × preço</h3>
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Saldo acumulado de agressão e preço do mini índice ao longo do dia">
+      <defs><clipPath id="fxU"><rect x="0" y="0" width="${W}" height="${zero}"/></clipPath><clipPath id="fxD"><rect x="0" y="${zero}" width="${W}" height="${H}"/></clipPath></defs>
+      ${hrs.join("")}<line x1="${pl}" x2="${W-pr}" y1="${zero}" y2="${zero}" stroke="var(--muted)" stroke-width=".8" stroke-dasharray="3 3"/>
+      ${bars}
+      <path d="${area}" fill="var(--up)" opacity=".22" clip-path="url(#fxU)"/><path d="${area}" fill="var(--down)" opacity=".22" clip-path="url(#fxD)"/>
+      <path d="${line}" fill="none" stroke="var(--${up?"up":"down"})" stroke-width="2"/>
+      <path d="${pline}" fill="none" stroke="var(--accent)" stroke-width="1.6"/>${pxl}
+    </svg>
+    <div class="lg"><span><i style="background:var(--${up?"up":"down"})"></i>saldo acumulado (compra − venda agressora): <b class="${cls(last[1])}">${sg(last[1])}</b> contratos</span><span><i style="background:var(--accent)"></i>preço do mini (escala à direita)</span><span><i style="background:var(--muted);opacity:.5"></i>barras: saldo de cada 5 min</span></div>
+    <p class="small faint" style="margin:4px 0 0">Preço subindo com o saldo caindo (ou o contrário) = divergência: alguém está absorvendo a agressão. É leitura de contexto; só vira sinal se o estudo_fluxo aprovar uma regra.</p>`}
 function renderFx(){
   const X=S.ativos.WIN&&S.ativos.WIN.fluxo;if(!X)return'<span class="muted">—</span>';
   const E=X.estudo,ER=E&&E.escolhida,sg=v=>(v>0?"+":"")+nf(v,0),L=[];

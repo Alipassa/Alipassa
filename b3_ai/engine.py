@@ -1351,6 +1351,11 @@ class Engine:
             return out
         bk = live.pop("buckets")
         out.update(live)
+        acc, curva = 0.0, []                     # saldo acumulado e preço a cada 5 min, para o gráfico
+        for b in bk:
+            acc += b["vb"] - b["vs"]
+            curva.append([b["m"], round(acc), b["c"], round(b["vb"] - b["vs"])])
+        out["curva"] = curva
         e = (S or {}).get("escolhida")
         if e and is_open and e["familia"] != "curto" and live["minuto"] >= e["horario"]:
             dl, vol, big, _l, pT = fluxo._cum(bk, e["horario"])
