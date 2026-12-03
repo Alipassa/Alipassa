@@ -380,6 +380,22 @@ class Engine:
                                 "dia_semana": fmt_date(e["data"])})
         return {"eventos": eventos, "fomc_historico": estudo, "erros": cached.get("erros", [])}
 
+    LONG_TV = {"WIN": "BMFBOVESPA:WIN1!"}
+
+    def _long_daily(self, k: str, d: "M.DailyData", complete: bool) -> list[tuple]:
+        """Diário mais longo do TradingView (desde 2005 no mini índice) para o histórico longo do gap; sem ele, o do ciclo."""
+        done = d.bars if complete else d.bars[:-1]
+        sym = self.LONG_TV.get(k)
+        if not sym or not done:
+            return done
+        try:
+            longb = tv.fetch_one(sym, "1D", 6000) or []
+        except Exception:  # noqa: BLE001
+            longb = []
+        last = M.bar_date(done[-1][0])
+        longb = [b for b in longb if M.bar_date(b[0]) <= last]
+        return longb if len(longb) > len(done) else done
+
     def _gap(self, k: str, bars15: list[tuple], is_open: bool, d: "M.DailyData", complete: bool) -> Optional[dict]:
         """Estratégia de devolução de gap: resultado histórico com custos (refeito 1× por pregão), gap de hoje e registro de
         cada ocorrência na memória (operação de papel), conferida no fechamento."""
@@ -391,8 +407,8 @@ class Engine:
                             "tiers": simulate.gap_tiers(k, simulate.gap_trades(bars15, skip=sk))}
             except Exception:  # noqa: BLE001
                 cache[k] = {"todos": {"n": 0}, "tiers": {}}
-            try:                        # histórico longo (diário, ~7 anos): mostra se a vantagem é de sempre ou só recente
-                cache[k]["longo"] = simulate.gap_long(k, d.bars if complete else d.bars[:-1])
+            try:                        # histórico longo (diário, até ~21 anos): mostra se a vantagem é de sempre ou só recente
+                cache[k]["longo"] = simulate.gap_long(k, self._long_daily(k, d, complete))
             except Exception:  # noqa: BLE001
                 cache[k]["longo"] = None
         hist, tiers = cache[k]["todos"], cache[k]["tiers"]
@@ -419,7 +435,10 @@ class Engine:
             # regra do sinal: gap grande + os DOIS contextos (fora da faixa de ontem e ontem na mesma direção) = sinal forte;
             # com um só a vantagem medida é pequena (sinal fraco, sem alerta); com nenhum, praticamente zero
             st_now["troca"] = brt(time.time()).strftime("%Y-%m-%d") in roll
-            st_now["operar"] = bool(st_now["grande"] and st_now["contextos"] == 2 and not st_now["troca"])
+            # véspera de feriado: em 21 anos o sinal forte acertou só ~36 % nesses dias (28 casos, ruim nos dois períodos)
+            st_now["vespera_feriado"] = cal.is_holiday_eve(brt(time.time()).date())
+            st_now["alvo_rs"] = abs(st_now["abertura"] - st_now["alvo"]) * simulate.POINT[k]
+            st_now["operar"] = bool(st_now["grande"] and st_now["contextos"] == 2 and not st_now["troca"] and not st_now["vespera_feriado"])
             st_now["fraco"] = bool(st_now["grande"] and st_now["contextos"] == 1)
             if st_now["grande"] and not st_now["troca"]:           # registra a operação de papel uma vez por pregão: entrada = abertura, lado = contra o gap
                 p_side = 0.75 if st_now["lado"] > 0 else 0.25
@@ -439,12 +458,21 @@ class Engine:
                 while not cal.is_b3_day(nxt):
                     nxt += timedelta(days=1)
                 out["pre"]["troca"] = nxt.isoformat() in roll       # próxima abertura é troca de contrato: gap artificial
+                out["pre"]["vespera_feriado"] = cal.is_holiday_eve(nxt)
         closes = dict(zip(d.dates, d.close))
         last_done = d.dates[-1] if complete else d.dates[-2]
+        sess = {brt(x[0][0]).strftime("%Y-%m-%d"): x for x in M.sessions_gap(bars15, 2 * 3600) if x}
         for hz in ("Devolução de gap", "Gap com contexto", "Gap sinal forte"):
-            for due, ref, _p in self.mem.pending(k, hz):
+            for due, ref, p in self.mem.pending(k, hz):
                 if due in closes and due <= last_done:
-                    self.mem.resolve(k, hz, due, closes[due], ref)
+                    final = closes[due]
+                    i = d.dates.index(due)
+                    if i > 0 and due in sess:              # alvo no gap fechado: se o preço tocou o fechamento anterior, a saída foi lá
+                        prev, side = d.close[i - 1], (1 if p >= 0.5 else -1)
+                        x = sess[due]
+                        if (side < 0 and min(b[3] for b in x) <= prev) or (side > 0 and max(b[2] for b in x) >= prev):
+                            final = prev
+                    self.mem.resolve(k, hz, due, final, ref)
         return out
 
     def _gap_with_forecast(self, k: str, bars15: list[tuple], is_open: bool, d: "M.DailyData", complete: bool, rows: list[dict]) -> Optional[dict]:
@@ -1006,7 +1034,8 @@ class Engine:
                                      f"{'COMPRA' if lado > 0 else 'VENDA'} até o fechamento",
                            "texto": "SINAL FORTE: abriu fora da faixa de ontem e ontem fechou na mesma direção do gap. "
                                     f"Gap de {abs(hoje['z']):.1f} desvio: abriu em {hoje['abertura']:,.0f} contra {hoje['fech_ant']:,.0f} do fechamento "
-                                    f"anterior. Entrada na abertura ou até 1 hora depois (o resultado histórico foi o mesmo); saída no fechamento; stop só de "
+                                    f"anterior. Entrada na abertura ou até 1 hora depois (o resultado histórico foi o mesmo); ALVO no gap fechado, {hoje['alvo']:,.0f} "
+                                    f"(≈ R$ {hoje['alvo_rs']:,.0f} por contrato) — se não chegar, saída no fechamento; stop só de "
                                     f"proteção em {hoje['stop_preco']:,.0f} (2 desvios diários, ≈ R$ {hoje['stop_rs']:,.0f} por contrato). Na simulação com custos: "
                                     f"{hs['n']} operações, {hs['acerto_bruto'] * 100:.0f}% de acerto, média de R$ {hs['liq_medio']:,.2f} por contrato, "
                                     f"pior queda acumulada de R$ {hs['pior_queda']:,.2f}. Sem stop, a perda num dia de tendência pode ser grande."
@@ -1176,10 +1205,12 @@ class Engine:
         pre, fo = g.get("pre"), g.get("forte") or {}
         if pre and pre.get("troca"):
             L += ["", "🔁 A abertura de hoje é troca de contrato do mini índice: o gap pode ser artificial — sem sinal de gap."]
+        elif pre and pre.get("vespera_feriado"):
+            L += ["", "🏖 Hoje é véspera de feriado: em 21 anos o gap forte acertou só ~36% nesses dias — sem sinal de gap."]
         elif pre and g.get("comprovado"):
             d = lambda v: f"{v:,.0f}".replace(",", ".")  # noqa: E731
             L += ["", f"🎯 Gap forte hoje: só se o mini índice abrir {'ACIMA' if pre['dia_de_alta'] else 'ABAIXO'} de {d(pre['gatilho'])} "
-                      f"(gap de {pre['gap_necessario_pct']:+.2f}% sobre {d(pre['fechamento'])}) → {'VENDA' if pre['lado'] < 0 else 'COMPRA'} até o fechamento."]
+                      f"(gap de {pre['gap_necessario_pct']:+.2f}% sobre {d(pre['fechamento'])}) → {'VENDA' if pre['lado'] < 0 else 'COMPRA'}, alvo no gap fechado ({d(pre['fechamento'])}), senão até o fechamento."]
             if pre.get("situacao"):
                 L.append(f"Pelo exterior agora: gap esperado de {pre.get('gap_esperado_pct') or 0:+.2f}% — sinal forte {pre['situacao']}.")
             if fo.get("n"):

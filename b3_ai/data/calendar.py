@@ -64,6 +64,14 @@ def is_b3_day(d: date) -> bool:
     return d.weekday() < 5 and d.isoformat() not in b3_holidays(d.year)
 
 
+def is_holiday_eve(d: date) -> bool:
+    """Véspera de feriado: o próximo pregão depois de `d` não é o dia útil seguinte normal (pula um feriado, além do fim de semana)."""
+    n = d + timedelta(days=1)
+    while not is_b3_day(n):
+        n += timedelta(days=1)
+    return (n - d).days > (3 if d.weekday() == 4 else 1)
+
+
 def parse_fomc(html_text: str) -> list[dict]:
     """Datas de decisão (último dia de cada reunião) de todos os anos listados na página."""
     out = []

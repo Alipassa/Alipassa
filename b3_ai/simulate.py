@@ -103,7 +103,7 @@ def skip_for(asset: str, bars: list[tuple]) -> Optional[set[str]]:
 
 
 def gap_long(asset: str, daily: list[tuple]) -> Optional[dict]:
-    """A mesma estratégia no histórico DIÁRIO (~7 anos): só precisa de abertura, máxima, mínima e fechamento de cada pregão.
+    """A mesma estratégia no histórico DIÁRIO (até ~21 anos): só precisa de abertura, máxima, mínima e fechamento de cada pregão.
     Diferença para o intraday: o fechamento diário pode ser o preço de ajuste (≈0,1 % de diferença)."""
     if len(daily) < 300:
         return None
@@ -124,7 +124,14 @@ def gap_long(asset: str, daily: list[tuple]) -> Optional[dict]:
     for t in T:
         if gap_context(t) == 2:
             by_year.setdefault(datetime.fromtimestamp(t["ts"], tz=BRT).year, []).append(gap_result(t) * POINT[asset] - cost(asset))
-    return {"anos": round(anos, 1), "inicio": datetime.fromtimestamp(T[0]["ts"], tz=BRT).strftime("%m/%Y"),
+    from .data import calendar as cal
+    forte = [t for t in T if gap_context(t) == 2]
+    vesp_f = [t for t in forte if cal.is_holiday_eve(datetime.fromtimestamp(t["ts"], tz=BRT).date() if not is_daily(daily) else
+                                                    datetime.strptime(M.bar_date(t["ts"]), "%Y-%m-%d").date())]
+    alvo = summarize("sinal forte com alvo no gap fechado", asset, [gap_result(t, target_fill=1.0) for t in forte])
+    alvo["por_ano"] = len(forte) / anos
+    vrow = summarize("sinal forte em véspera de feriado", asset, [gap_result(t) for t in vesp_f]) if vesp_f else {"n": 0}
+    return {"anos": round(anos, 1), "inicio": datetime.fromtimestamp(T[0]["ts"], tz=BRT).strftime("%m/%Y"), "alvo": alvo, "vespera": vrow,
             "forte": {**tiers["dois"], "por_ano": len([t for t in T if gap_context(t) == 2]) / anos},
             "fora": row("abriu fora da faixa de ontem (com ou sem o outro contexto)", [t for t in T if fora(t)]),
             "ampliado": row("sinal forte + fora da faixa a favor da tendência", [t for t in T if (fora(t) and vesp(t)) or (fora(t) and tend(t) and t["z"] >= 0.5)]),
@@ -152,14 +159,18 @@ def gap_state(bars15: list[tuple], is_open: bool, min_sessions: int = 40) -> Opt
     # No histórico do MetaTrader (99 operações) nenhum stop de 0,5 a 1,5 desvio melhorou o resultado; o stop sugerido é só
     # de PROTEÇÃO, a 2 desvios diários — além da pior perda histórica — contra um dia fora do que já foi visto.
     stop_pts = 2.0 * dsd * op
+    # alvo: o gap fechado (fechamento de ontem). Em 21 anos de diário, sair no alvo (ou no fechamento, se não chegar) subiu o
+    # acerto do sinal forte de ~52 % para ~60 % com o mesmo ganho médio de segurar até o fechamento.
+    alvo_hit = bool(side and ((min(b[3] for b in ss[-1]) <= prev) if side < 0 else (max(b[2] for b in ss[-1]) >= prev)))
     return {"gap_pct": gap * 100, "z": z, "abertura": op, "fech_ant": prev, "grande": abs(z) >= GAP_LIMIAR,
+            "alvo": prev, "alvo_atingido": alvo_hit, "resultado_segurando_pts": side * (ss[-1][-1][4] - op) if side else None,
             "forca": "forte" if abs(z) >= 1.25 else "moderado" if abs(z) >= GAP_LIMIAR else "pequeno",
             "lado": side, "barras_hoje": len(ss[-1]), "stop_pts": stop_pts, "stop_preco": op - side * stop_pts if side else None,
             "meio_gap": (op + prev) / 2, "ultimo": ss[-1][-1][4],
             # contexto do gap (os dois filtros que melhoraram o resultado no estudo de 2 anos; confirme com o seu histórico)
             "fora_da_faixa": not (min(b[3] for b in done[-1]) <= op <= max(b[2] for b in done[-1])),
             "vespera_na_direcao": (prev / done[-2][-1][4] - 1) * gap > 0,
-            "resultado_pts": side * (ss[-1][-1][4] - op) if side else None}
+            "resultado_pts": (side * (prev - op) if alvo_hit else side * (ss[-1][-1][4] - op)) if side else None}
 
 
 def gap_preopen(bars15: list[tuple], min_sessions: int = 40) -> Optional[dict]:
@@ -666,13 +677,20 @@ def run_gap(engine: "Engine") -> str:
               f"{r(c['mae_p80'])} em 80% delas e {r(c['mae_p90'])} em 90% delas.",
               f"- Nas que terminaram no prejuízo: perda mediana de {r(c['perda_mediana'])}, 90% perderam até {r(c['perda_p90'])}, e a pior perdeu {r(c['pior_perda'])}.",
               f"- Em 90% de TODAS as operações o pior momento não passou de {r(c['mae_todas_p90'])}.", ""]
-    lg = gap_long("WIN", (getattr(engine, "_audit_bars", {}) or {}).get("WIN") or [])
+    wd = (getattr(engine, "_audit_bars", {}) or {}).get("WIN") or []
+    try:
+        from .data import tradingview as tv
+        longb = [b for b in (tv.fetch_one("BMFBOVESPA:WIN1!", "1D", 6000) or []) if not wd or b[0] <= wd[-1][0]]
+        wd = longb if len(longb) > len(wd) else wd
+    except Exception:  # noqa: BLE001
+        pass
+    lg = gap_long("WIN", wd)
     if lg:
         L += [f"## Mini índice — histórico longo (diário, {lg['anos']} anos desde {lg['inicio']})", "",
               "A mesma regra no histórico diário, que só precisa de abertura, máxima, mínima e fechamento. Ficam fora os pregões de "
               "troca de contrato (dia seguinte ao vencimento, com gap artificial). O fechamento diário pode ser o preço de ajuste.", "",
               "| Variação | Operações | Por ano | Acerto | Ganho médio líquido | 2ª metade | Conclusão |", "| --- | ---: | ---: | ---: | ---: | ---: | --- |"]
-        for x in (lg["forte"], lg["fora"], lg["ampliado"], lg["nenhum"]):
+        for x in (lg["forte"], lg.get("alvo") or {}, lg.get("vespera") or {}, lg["fora"], lg["ampliado"], lg["nenhum"]):
             if x.get("n"):
                 L.append(f"| {x['nome']} | {x['n']} | {x.get('por_ano', 0):.0f} | {x['acerto_bruto'] * 100:.0f}% | **{r(x['liq_medio'])}** | {r(x.get('liq_2a'))} | {x['veredito']} |")
         L += ["", "Sinal forte, ano a ano:", "", "| Ano | Operações | Acerto | Ganho médio líquido |", "| --- | ---: | ---: | ---: |"]

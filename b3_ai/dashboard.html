@@ -427,7 +427,7 @@ function render(){
       if(T2.contextos===0)top=`Gap grande de ${pct(T2.gap_pct)} (${nf(Math.abs(T2.z),1)} desvio), mas <b>sem contexto favorável</b> (${ctx}) — no histórico esse caso quase não deu vantagem: <b>melhor ficar de fora</b>.`;
       else if(T2.fraco)top=`Gap grande de ${pct(T2.gap_pct)} (${nf(Math.abs(T2.z),1)} desvio) com <b>sinal fraco</b>: só um contexto favorável (${ctx}). A devolução seria ${T2.lado>0?"▲ compra":"▼ venda"}, mas a vantagem medida nesse caso é pequena — sem alerta.`;
       else top=`<b class="${T2.lado>0?"up":"down"}">${T2.lado>0?"▲ COMPRA":"▼ VENDA"} contra o gap</b> — <b>SINAL FORTE</b>: os dois contextos favoráveis (${ctx}). Gap de ${pct(T2.gap_pct)} (${nf(Math.abs(T2.z),1)} desvio).
-          <div class="kv" style="margin-top:6px"><div><b>${nf(T2.abertura,d)}</b><span>abertura · entrar até 1 hora depois deu o mesmo resultado</span></div><div><b>${nf(T2.stop_preco,d)}</b><span>stop só de proteção · 2 desvios diários ≈ ${money2(T2.stop_rs)} por contrato</span></div><div><b>${nf(T2.meio_gap,d)} / ${nf(T2.fech_ant,d)}</b><span>metade do gap / gap fechado (referências)</span></div><div><b class="${cls(T2.resultado_rs)}">${money2(T2.resultado_rs)}</b><span>resultado agora, por contrato (antes dos custos)</span></div></div>Saída no fechamento do pregão (sair antes de 4 horas piorou o resultado).`;}
+          <div class="kv" style="margin-top:6px"><div><b>${nf(T2.abertura,d)}</b><span>abertura · entrar até 1 hora depois deu o mesmo resultado</span></div><div><b>${nf(T2.stop_preco,d)}</b><span>stop só de proteção · 2 desvios diários ≈ ${money2(T2.stop_rs)} por contrato</span></div><div><b class="${T2.lado>0?"up":"down"}">${nf(T2.alvo,d)}</b><span>ALVO: gap fechado (fechamento de ontem) ≈ ${money2(T2.alvo_rs)} · ${T2.alvo_atingido?"✔ ATINGIDO":"se não chegar, sai no fechamento"}</span></div><div><b class="${cls(T2.resultado_rs)}">${money2(T2.resultado_rs)}</b><span>resultado agora, por contrato (antes dos custos)</span></div></div>Saída no fechamento do pregão (sair antes de 4 horas piorou o resultado).`;}
     $("gapBox").innerHTML=top+longGap(G)+`<span class="muted">${[hist(C2,"Sinal forte (os dois contextos)"),hist(C1,"Sinal fraco (um contexto)"),hist(C0,"Sem contexto"),hist(H,"Todos os gaps grandes")].filter(Boolean).join("<br>")} · pior queda ${money2(H.pior_queda)} · ${esc(H.veredito)}</span>`+
       (G.comprovado?"":'<br><span class="chip">⚪ sem lucro comprovado neste ativo: não gera sinal</span>');
   }else $("gapBox").innerHTML='<span class="muted">histórico intraday insuficiente para simular</span>';
@@ -531,11 +531,13 @@ function renderOp(){
   const W=S.ativos.WIN,G=(W&&W.gap)||{},T=G.hoje,PR=G.pre,F=(G.forte&&G.forte.n)?G.forte:null,d0=v=>nf(v,0);
   let g="";
   if(T&&T.operar&&G.comprovado){
-    g+=`<div class="opsig ${T.lado>0?"u":"d"}">🎯 SINAL FORTE HOJE: ${T.lado>0?"▲ COMPRA":"▼ VENDA"} até o fechamento</div>
+    g+=`<div class="opsig ${T.lado>0?"u":"d"}">🎯 SINAL FORTE HOJE: ${T.lado>0?"▲ COMPRA":"▼ VENDA"} · alvo ${d0(T.alvo)} ou fechamento</div>
       <div class="kv"><div><b>${d0(T.abertura)}</b><span>entrada: abertura (até 1 h depois deu o mesmo resultado)</span></div>
       <div><b>${d0(T.stop_preco)}</b><span>stop só de proteção (≈ ${rs(T.stop_rs)} por contrato)</span></div>
-      <div><b>${d0(T.meio_gap)} / ${d0(T.fech_ant)}</b><span>metade do gap / gap fechado</span></div>
+      <div><b class="${T.lado>0?"up":"down"}">${d0(T.alvo)}</b><span>ALVO: gap fechado (≈ ${rs(T.alvo_rs)} por contrato) · ${T.alvo_atingido?"✔ ATINGIDO":"se não chegar, sai no fechamento"}</span></div>
       <div><b class="${cls(T.resultado_rs)}">${T.resultado_rs!=null?rs(T.resultado_rs):"—"}</b><span>resultado agora por contrato (antes do custo)</span></div></div>`;
+  }else if(T&&T.vespera_feriado&&T.grande&&T.contextos===2){
+    g+=`<div class="opsig">Véspera de feriado: sem sinal de gap</div><p>O gap de ${pct(T.gap_pct)} teria os dois contextos, mas em 21 anos o sinal forte acertou só ~36% nas vésperas de feriado (28 casos). Fique de fora.</p>`;
   }else if(T&&T.troca&&T.grande){
     g+=`<div class="opsig">Hoje é troca de contrato do mini índice</div><p>O gap de ${pct(T.gap_pct)} pode ser só a diferença de preço entre o contrato que venceu e o novo: não vale como sinal. Fique de fora.</p>`;
   }else if(T&&T.operar){
@@ -613,10 +615,12 @@ const fzChip=f=>`<span class="fz ${f.k}" title="${esc(f.d)}">${f.t}</span>`;
 function renderAgora(){
   const W=S.ativos.WIN,G=(W&&W.gap)||{},T=G.hoje,PR=G.pre,d0=v=>nf(v,0),L=[];let h="",tone="";
   if(T&&T.operar&&G.comprovado){tone=T.lado>0?"u":"d";
-    h=`🎯 GAP FORTE ATIVO: ${T.lado>0?"COMPRADO":"VENDIDO"} desde ${d0(T.abertura)} até o fechamento`+(T.resultado_rs!=null?` · agora ${T.resultado_rs>=0?"+":""}${rs(T.resultado_rs)} por contrato`:"");
-    L.push(`Stop só de proteção em ${d0(T.stop_preco)}. A regra testada é segurar até o fechamento.`);
-    if(G.longo&&G.longo.forte&&G.longo.forte.n)L.push((G.longo_comprovado?'<span class="fz forte">CONFIANÇA FORTE</span>':'<span class="fz mod">CONFIANÇA MODERADA</span>')+` recente ${G.forte&&G.forte.n?nf(G.forte.acerto_bruto*100,0)+"%":"—"} · em ${nf(G.longo.anos,0)} anos ${nf(G.longo.forte.acerto_bruto*100,0)}%`+(G.longo_comprovado?"":" — vantagem de fase recente, use tamanho reduzido"));}
+    h=`🎯 GAP FORTE ATIVO: ${T.lado>0?"COMPRADO":"VENDIDO"} desde ${d0(T.abertura)} · alvo ${d0(T.alvo)}${T.alvo_atingido?" ✔ ATINGIDO":" ou fechamento"}`+(T.resultado_rs!=null?` · agora ${T.resultado_rs>=0?"+":""}${rs(T.resultado_rs)} por contrato`:"");
+    L.push(`Saída no alvo ${d0(T.alvo)} (gap fechado); se não chegar, no fechamento. Stop só de proteção em ${d0(T.stop_preco)}. Em 21 anos, sair no alvo subiu o acerto de ~53% para ~60% com o mesmo ganho médio.`);
+    if(G.longo&&G.longo.forte&&G.longo.forte.n)L.push((G.longo_comprovado?'<span class="fz forte">CONFIANÇA FORTE</span>':'<span class="fz mod">CONFIANÇA MODERADA</span>')+` recente ${G.forte&&G.forte.n?nf(G.forte.acerto_bruto*100,0)+"%":"—"} · em ${Math.floor(G.longo.anos)} anos ${nf(G.longo.forte.acerto_bruto*100,0)}%`+(G.longo_comprovado?"":" — vantagem de fase recente, use tamanho reduzido"));}
   else if(T&&T.operar)h="Sinal de gap pelas regras, mas sem lucro comprovado no histórico deste computador: fique de fora";
+  else if(T&&T.vespera_feriado&&T.grande)h="Véspera de feriado: o gap forte acertou só ~36% nesses dias em 21 anos — sem sinal de gap, fique de fora";
+  else if(!S.mercado_aberto&&PR&&PR.vespera_feriado)h="A próxima abertura é véspera de feriado: sem sinal de gap (o gap forte acertou só ~36% nesses dias em 21 anos)";
   else if(T&&T.troca)h="Troca de contrato do mini índice hoje: o gap pode ser artificial, sem sinal de gap";
   else if(!S.mercado_aberto&&PR&&PR.troca)h="A próxima abertura é troca de contrato do mini índice: gap artificial, sem sinal de gap";
   else if(!S.mercado_aberto&&PR&&G.comprovado){tone=PR.lado>0?"u":"d";
@@ -638,9 +642,11 @@ function renderAgora(){
 }
 function longGap(G){const LG=G&&G.longo;if(!LG||!LG.forte||!LG.forte.n)return"";const F=LG.forte,A=LG.ampliado||{},R=(G.forte&&G.forte.n)?G.forte:null;
   return `<div class="small" style="margin:6px 0">${G.longo_comprovado?'<span class="fz forte">CONFIANÇA FORTE</span>':'<span class="fz mod">CONFIANÇA MODERADA — vantagem recente</span>'}
-    <b> Histórico longo (${nf(LG.anos,0)} anos, diário):</b> sinal forte ${F.n} vezes (~${nf(F.por_ano,0)} por ano), <b>${nf(F.acerto_bruto*100,0)}%</b> de acerto, média <b class="${cls(F.liq_medio)}">${rs(F.liq_medio)}</b> — ${esc(F.veredito)}.
+    <b> Histórico longo (${Math.floor(LG.anos)} anos, diário):</b> sinal forte ${F.n} vezes (~${nf(F.por_ano,0)} por ano), <b>${nf(F.acerto_bruto*100,0)}%</b> de acerto, média <b class="${cls(F.liq_medio)}">${rs(F.liq_medio)}</b> — ${esc(F.veredito)}.
     ${R?`Nos últimos ~14 meses: ${nf(R.acerto_bruto*100,0)}%. `:""}${G.longo_comprovado?"":"A vantagem forte é de uma fase recente: use tamanho reduzido."}
     ${A.n?`<br><span class="muted">Mais robusto no longo prazo: “${esc(A.nome)}” — ${A.n} vezes (~${nf(A.por_ano,0)}/ano), ${nf(A.acerto_bruto*100,0)}%, ${rs(A.liq_medio)} por operação (${esc(A.veredito)}).</span>`:""}
+    ${LG.alvo&&LG.alvo.n?`<br><b>Com alvo no gap fechado</b> (senão sai no fechamento): <b>${nf(LG.alvo.acerto_bruto*100,0)}%</b> de acerto, média ${rs(LG.alvo.liq_medio)} — mais acerto com ganho parecido; é a saída que o painel usa.`:""}
+    ${LG.vespera&&LG.vespera.n?`<br><span class="muted">Véspera de feriado: ${LG.vespera.n} sinais, só ${nf(LG.vespera.acerto_bruto*100,0)}% de acerto — nesses dias o painel não dá sinal.</span>`:""}
     <br><span class="muted">Ano a ano (sinal forte): ${(LG.por_ano_forte||[]).map(y=>`${y.ano}: ${nf(y.acerto*100,0)}% (${y.n})`).join(" · ")}</span></div>`}
 function renderParecidos(){
   const P=S.ativos.WIN&&S.ativos.WIN.parecidos;

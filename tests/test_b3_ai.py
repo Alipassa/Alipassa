@@ -1051,6 +1051,21 @@ class PuxadoresTest(unittest.TestCase):
             self.assertEqual(market_b3.load_pesos(d), {"VALE3": 12.0})
 
 
+class VesperaAlvoTest(unittest.TestCase):
+    def test_vespera(self):
+        from datetime import date
+        from b3_ai.data import calendar as cal
+        self.assertTrue(cal.is_holiday_eve(date(2026, 12, 23)))      # 24 e 25/12 sem pregão
+        self.assertFalse(cal.is_holiday_eve(date(2026, 11, 27)))     # sexta comum
+        self.assertTrue(cal.is_holiday_eve(date(2026, 4, 2)))        # antes da Sexta-feira Santa
+
+    def test_alvo_gap(self):
+        from b3_ai import simulate as SIM
+        t = {"bars": [(0, 110, 111, 99, 104)], "side": -1, "op": 110, "prev": 100, "dsd": 0.01}
+        self.assertEqual(SIM.gap_result(t), 6)                       # segura até o fechamento
+        self.assertEqual(SIM.gap_result(t, target_fill=1.0), 10)     # tocou o fechamento de ontem: sai no alvo
+
+
 class RollDaysTest(unittest.TestCase):
     def test_win_roll_is_session_after_expiry(self):
         from b3_ai.data import calendar as cal

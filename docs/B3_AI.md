@@ -293,3 +293,23 @@ checadas a cada 2 minutos; as do Google Notícias, a cada 30. Na primeira leitur
 - **O que foi testado e NÃO funciona** (7 anos, diário): amplitude de ontem (quantas ações subiram) para prever o mini hoje —
   46 %; seguir a amplitude extrema — 44 %; ir contra a amplitude extrema deu 56 %, mas só por causa de 2020 (abaixo de 50 % em
   2022 e 2023). No intradiário, amplitude desde a abertura das ações e PETR4+VALE3+ITUB4 no mesmo lado ficaram em cara ou coroa.
+
+## Mais assertivo: confluência, dias para ficar de fora e saída (testado em 21 anos)
+
+O mini índice no TradingView tem diário desde 2005. Isso permitiu conferir em **2005–2019, um período que nenhum estudo
+anterior tinha visto**, tudo o que parecia melhorar o gap forte em 2019–2026.
+
+- **Confluência (filtros extras): nenhum se confirmou.** Tendência a favor/contra, tamanho do gap, gap de alta ou de baixa,
+  volatilidade, VIX, dia da semana: o que melhorava em 2019–2026 não melhorou (ou piorou) em 2005–2019. Juntar filtros só
+  ajustaria o passado. O Ibovespa à vista não serve para essa conferência: a "abertura" do índice é calculada com ações que
+  ainda não negociaram.
+- **Dias para ficar de fora**: payroll e volatilidade alta pareciam ruins em 2019–2026, mas em 2005–2019 foram neutros ou até
+  bons — não entram. **Véspera de feriado** foi ruim nos dois períodos: 36 % de acerto em 28 casos. Nesses dias o painel não dá
+  sinal de gap (e avisa na pré-abertura).
+- **Saída**: sair no **alvo do gap fechado** (o fechamento de ontem) e, se não chegar, no fechamento, subiu o acerto do sinal
+  forte de ~53 % para ~60 % nos dois períodos, com o mesmo ganho médio de segurar até o fim. Alvo na metade do gap sobe o acerto
+  para ~70 %, mas zera o ganho — não vale. Sair em horário fixo (11h a 16h) e stops mais curtos não melhoraram. O painel passa a
+  mostrar o alvo, marca quando foi atingido e confere as operações de papel com essa regra.
+- **Resumo honesto dos 21 anos**: sinal forte 669 vezes, 53 % (60 % com alvo), média de R$ 14–16 por contrato — não
+  distinguível de zero. Os ✅ de longo prazo são "abriu fora da faixa de ontem" e "sinal forte + fora da faixa a favor da
+  tendência" (R$ 19–21 por operação). Os ~80 % recentes são de uma fase do mercado: tamanho reduzido.
