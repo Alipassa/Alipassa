@@ -277,3 +277,19 @@ checadas a cada 2 minutos; as do Google Notícias, a cada 30. Na primeira leitur
 - **Assuntos**: manchetes do mesmo tema (em até 6 h) ou com as mesmas palavras principais viram uma linha só, ordenada por
   impacto (força do efeito × fontes × recência), com o resumo da última hora. As novidades com som passam a ser por assunto: a
   mesma notícia em outra fonte não toca de novo.
+
+## Ações que puxam o mini índice
+
+- **O que mostra**: as 25 ações que mais pesam no Ibovespa (≈70 % do índice), com a variação de cada uma e **quantos pontos
+  ela está empurrando o índice** (peso aproximado × variação × índice), num mapa colorido como o do home broker. Em cima, para
+  onde a cesta ponderada aponta o índice e quantas sobem e caem (e quanto peso cada lado tem).
+- **Pesos**: aproximados da carteira teórica; a cesta ponderada teve correlação de 0,99 com o Ibovespa em 2025–2026. A carteira
+  muda a cada 4 meses: para atualizar, crie `dados/pesos_ibov.json`, ex.: `{"VALE3": 11.2, "ITUB4": 8.1, ...}`.
+- **Mini × ações** (10h15 às 17h, só com as ações em tempo real pelo MetaTrader): diferença entre a variação do mini e a que as
+  ações explicam. Teste em 8 meses de 15 min (mai–dez/2026): quando o mini estava mais de 0,3 pp acima (abaixo) das ações às 10h30
+  ou às 12h, seguiu para o mesmo lado até o fechamento em ~60–65 % das vezes, mas em só 20–30 casos — não comprovado. O painel grava
+  esses casos (horizonte "Mini × ações"), confere no fechamento e mostra **EM OBSERVAÇÃO** até juntar casos suficientes; entra
+  na conferência ao vivo × teste.
+- **O que foi testado e NÃO funciona** (7 anos, diário): amplitude de ontem (quantas ações subiram) para prever o mini hoje —
+  46 %; seguir a amplitude extrema — 44 %; ir contra a amplitude extrema deu 56 %, mas só por causa de 2020 (abaixo de 50 % em
+  2022 e 2023). No intradiário, amplitude desde a abertura das ações e PETR4+VALE3+ITUB4 no mesmo lado ficaram em cara ou coroa.

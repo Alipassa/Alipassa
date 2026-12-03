@@ -1031,6 +1031,26 @@ class StoriesTest(unittest.TestCase):
         self.assertEqual(lh["n"], 2)
 
 
+class PuxadoresTest(unittest.TestCase):
+    def test_cesta_e_pontos(self):
+        from b3_ai import market_b3
+        pap = [{"t": "VALE3", "n": "Vale", "c": 1.0, "v": 1}, {"t": "ITUB4", "n": "Itaú", "c": -1.0, "v": 1},
+               {"t": "PETR4", "n": "Petro", "c": 2.0, "v": 1}]
+        r = market_b3.puxadores(pap, {"VALE3": 10, "ITUB4": 10, "PETR4": 5})
+        self.assertAlmostEqual(r["cesta_var"], (10 - 10 + 10) / 25)
+        self.assertEqual(r["lista"][0]["t"], "VALE3")
+        self.assertEqual((r["sobem"], r["caem"]), (2, 1))
+        self.assertIsNone(market_b3.puxadores(pap[:1], {"VALE3": 10, "ITUB4": 10, "PETR4": 5}))   # cobertura baixa
+
+    def test_pesos_arquivo(self):
+        import json, tempfile, os
+        from b3_ai import market_b3
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(market_b3.load_pesos(d), market_b3.IBOV_PESOS)
+            json.dump({"vale3": 12}, open(os.path.join(d, "pesos_ibov.json"), "w"))
+            self.assertEqual(market_b3.load_pesos(d), {"VALE3": 12.0})
+
+
 class RollDaysTest(unittest.TestCase):
     def test_win_roll_is_session_after_expiry(self):
         from b3_ai.data import calendar as cal

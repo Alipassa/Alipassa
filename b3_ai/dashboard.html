@@ -91,6 +91,9 @@ canvas{width:100%;height:100%;display:block}
 #tip{position:fixed;pointer-events:none;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;font-size:12px;display:none;z-index:9;box-shadow:0 4px 14px rgba(0,0,0,.3)}
 input,select{font:inherit;color:var(--text);background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:6px 10px}
 #opView{display:none}
+.pux{display:flex;flex-wrap:wrap;gap:3px;margin:8px 0}
+.pux div{flex:1 1 0;min-width:62px;padding:5px 6px;border-radius:6px;line-height:1.25;color:var(--text)}
+.pux b{display:block;font-size:12px}.pux span{font-size:11px}
 body.op #opView{display:grid}
 body.op .wrap>.grid:not(#opView),body.op .wrap>section:not(#opView){display:none}
 .opbig{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
@@ -171,6 +174,7 @@ footer{margin-top:20px;color:var(--muted);font-size:12px}
     </div>
     <div id="rkOut" class="small" style="margin-top:10px"></div>
   </div>
+  <div class="card"><h2>Ações que puxam o mini índice</h2><div id="opPux" class="small"></div></div>
   <div class="card"><h2>Dias parecidos com hoje — mini índice</h2><div id="opPar" class="small"></div></div>
   <div class="card"><h2>Hoje — agenda e avisos que valem</h2><div id="opHoje" class="small"></div></div>
 </section>
@@ -200,6 +204,8 @@ footer{margin-top:20px;color:var(--muted);font-size:12px}
     <div id="trend"></div>
     <h3>Estratégia: devolução de gap na abertura</h3>
     <div class="small" id="gapBox"></div>
+    <h3>Ações que puxam o índice</h3>
+    <div class="small" id="puxBox"></div>
     <h3>Dias parecidos com hoje</h3>
     <div class="small" id="parBox"></div>
     <h3>Extremos de compra e venda (5 min)</h3>
@@ -449,6 +455,7 @@ function render(){
   paintLive();
   $("saudeFull").innerHTML=renderSaude();
   $("parBox").innerHTML=renderParecidos();$("opPar").innerHTML=renderParecidos();
+  $("puxBox").innerHTML=renderPux();$("opPux").innerHTML=renderPux();
   renderAgora(); renderAlerts(); renderNov(); renderOp(); renderSynth(); renderAI(); renderBC(); renderAgenda(); renderAnalysts();
   renderNews(); renderIntl(); renderB3Summary();
   $("foot").textContent=S.aviso_legal;
@@ -619,6 +626,8 @@ function renderAgora(){
   Object.values(S.ativos).forEach(A=>{const R=A.prob.find(r=>r.horizonte===hzn);if(!R)return;const f=forca(R),up=R.p_alta>=.5;
     L.push(`${esc(A.nome)} — ${hzn.toLowerCase()}: `+(f.k==="flat"?`<span class="muted">${Math.round(R.p_alta*100)}% × ${Math.round(R.p_queda*100)}%, sem lado definido</span> `:
       `<b class="${up?"up":"down"}">${up?"▲ acima":"▼ abaixo"} ${hzn==="Abertura"?"do último fechamento":"do fechamento anterior"} (${Math.round(Math.max(R.p_alta,R.p_queda)*100)}%)</b> `)+fzChip(f))});
+  const PX=W&&W.acoes;
+  if(PX&&PX.lado)L.push(`📊 Mini ${PX.lado>0?"acima":"abaixo"} do que as ações explicam (${nf(Math.abs(PX.diferenca_pp),2)} pp): costuma seguir ${PX.lado>0?"▲ para cima":"▼ para baixo"} até o fechamento <span class="fz mod">EM OBSERVAÇÃO</span>`);
   const nowH=new Date().toTimeString().slice(0,5);
   const ev=((S.agenda||{}).eventos||[]).filter(e=>e.dias===0&&(e.impacto==="alto"||e.impacto==="muito alto")&&(!e.hora||e.hora>=nowH));
   if(ev.length)L.push("📅 Hoje: "+ev.slice(0,3).map(e=>`<b>${esc(e.hora||"")}</b> ${esc(e.evento)}`).join(" · ")+" — perto do horário a volatilidade sobe.");
@@ -641,6 +650,21 @@ function renderParecidos(){
   return `<p style="margin:0 0 6px">${P.hipotetico?`Se abrir com o gap esperado pelo exterior (${pct(P.gap_pct)}): `:`Abertura de hoje com gap de ${pct(P.gap_pct)}: `}nos ${P.n} pregões mais parecidos dos últimos ${nf(P.anos,0)} anos, o índice ${lado} (média ${pct(P.media_oc_pct)}); fechou acima do fechamento anterior em ${P.acima_anterior}. ${fzChip(f)}</p>
     <p class="muted" style="margin:0 0 6px">Parecido = tamanho e lado do gap, abrir fora da faixa de ontem, pregão de ontem, tendência de 20 pregões e volatilidade. Conferido em ${nf(V.n)} pregões que o método não viu: acertou o lado ${V.acerto!=null?nf(V.acerto*100,0)+"%":"—"} das vezes${V.acerto_consenso!=null?` (${nf(V.acerto_consenso*100,0)}% quando 70% dos vizinhos concordam)`:""}${V.acerto!=null&&V.acerto<.55?" — por isso fica como cara ou coroa: serve de contexto, não de sinal":""}.</p>
     <details><summary class="muted">Ver os dias</summary><table class="small" style="width:100%"><tbody>`+P.lista.map(x=>`<tr><td>${esc(x.data.split("-").reverse().join("/"))}</td><td>gap ${pct(x.gap_pct)}</td><td>abertura→fecho ${chg(x.oc_pct)}</td><td>dia ${chg(x.cc_pct)}</td></tr>`).join("")+`</tbody></table></details>`}
+function renderPux(){
+  const P=S.ativos.WIN&&S.ativos.WIN.acoes;
+  if(!P)return'<span class="muted">Sem cotações das ações agora.</span>';
+  const sg=v=>(v>0?"+":"")+nf(v,0),L=[];
+  L.push(`<p style="margin:0 0 6px">As ${P.n} ações que mais pesam (≈${nf(P.cobertura,0)}% do Ibovespa) apontam o índice em <b class="${cls(P.cesta_var)}">${chg(P.cesta_var)}</b> (≈ <b class="${cls(P.cesta_pts)}">${sg(P.cesta_pts)} pts</b>). Sobem ${P.sobem} (${nf(P.peso_sobem,0)}% do peso) × caem ${P.caem} (${nf(P.peso_caem,0)}% do peso).</p>`);
+  if(P.diferenca_pp!=null){const dv=P.diferenca_pp,V=P.ao_vivo||{};
+    L.push(`<p style="margin:0 0 6px">Mini ${chg(P.mini_var)} × ações ${chg(P.cesta_var)}: o mini está <b class="${cls(dv)}">${Math.abs(dv)<.05?"alinhado com as ações":`${nf(Math.abs(dv),2)} pp (≈${nf(Math.abs(P.diferenca_pts),0)} pts) ${dv>0?"ACIMA":"ABAIXO"} do que as ações explicam`}</b>.`+
+      (P.lado?` Nos 8 meses testados, quando a diferença passou de 0,3 pp às 10h30 ou 12h, o mini seguiu para o mesmo lado (${P.lado>0?"▲ alta":"▼ queda"}) até o fechamento em ~60–65% das vezes — mas foram só 20 a 30 casos. <span class="fz mod">EM OBSERVAÇÃO</span>`:"")+
+      ` <span class="muted">Conferido ao vivo: ${V.n?`${V.acertos} de ${V.n}`:"ainda nenhum caso"}.</span></p>`)}
+  if(P.nota)L.push(`<p class="muted" style="margin:0 0 6px">${esc(P.nota)}</p>`);
+  const mx=Math.max(1,...P.lista.map(r=>Math.abs(r.c)));
+  L.push('<div class="pux">'+P.lista.map(r=>{const a=Math.round(18+Math.min(1,Math.abs(r.c)/mx)*42);
+    return `<div style="flex-grow:${r.peso};background:color-mix(in srgb,var(--${r.c>=0?"up":"down"}) ${Math.abs(r.c)<.05?0:a}%,var(--surface2))" title="${esc(r.n)} · peso ≈${nf(r.peso,1)}%"><b>${esc(r.t)}</b><span class="num">${pct(r.c)}<br>${sg(r.pts)} pts</span></div>`}).join("")+'</div>');
+  L.push(`<p class="faint" style="margin:0">Pontos = peso aproximado no Ibovespa × variação × índice. Pesos aproximados da carteira teórica: atualize em dados/pesos_ibov.json quando ela mudar. Testado em 7 anos: quantas ações subiram ou caíram ONTEM não antecipa o mini HOJE (cara ou coroa).</p>`);
+  return L.join("")}
 function renderSaude(){
   const R=S.saude||[];if(!R.length)return"";
   const ic=r=>r.nivel>0?'<b class="up">✔</b>':r.nivel<0?'<b class="down">⚠</b>':'<span class="faint">○</span>';

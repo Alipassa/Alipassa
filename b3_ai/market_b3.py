@@ -8,6 +8,45 @@ from .universe import SECTOR_PT
 
 MIN_LIQ = 3_000_000      # R$ negociados no pregão para entrar em destaques e amplitude
 
+# Peso aproximado (%) das ações que mais pesam no Ibovespa. Somam ~70 % do índice; o resto costuma andar junto com elas.
+# Conferido contra o próprio Ibovespa (2025-2026): a cesta ponderada tem correlação de 0,99 com o índice no dia a dia.
+# A carteira teórica muda a cada 4 meses: para atualizar, crie dados/pesos_ibov.json, ex.: {"VALE3": 11.2, "ITUB4": 8.1}.
+IBOV_PESOS = {"VALE3": 11.0, "ITUB4": 8.0, "PETR4": 7.0, "PETR3": 4.0, "BBDC4": 3.0, "SBSP3": 3.0, "B3SA3": 3.0, "AXIA3": 3.0,
+              "BPAC11": 2.7, "ITSA4": 2.5, "WEGE3": 2.5, "BBAS3": 2.5, "EMBJ3": 2.5, "ABEV3": 2.3, "EQTL3": 2.0, "RDOR3": 1.8,
+              "SUZB3": 1.5, "PRIO3": 1.3, "RENT3": 1.3, "VIVT3": 1.2, "BBSE3": 1.0, "GGBR4": 1.0, "RADL3": 1.0, "LREN3": 0.8,
+              "MGLU3": 0.2}
+
+
+def load_pesos(data_dir: str) -> dict[str, float]:
+    import json
+    import os
+    try:
+        with open(os.path.join(data_dir, "pesos_ibov.json"), encoding="utf-8") as f:
+            d = json.load(f)
+        d = {str(k).upper(): float(v) for k, v in d.items() if float(v) > 0}
+        return d or dict(IBOV_PESOS)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return dict(IBOV_PESOS)
+
+
+def puxadores(papeis: list[dict], pesos: dict[str, float]) -> dict | None:
+    """Quanto cada ação pesada empurra o índice agora (em % do índice) e para onde a cesta ponderada aponta."""
+    by = {x["t"]: x for x in papeis}
+    rows = []
+    for t, w in pesos.items():
+        x = by.get(t)
+        if not x or x.get("c") is None:
+            continue
+        rows.append({"t": t, "n": x["n"], "peso": w, "c": x["c"], "contrib": w * x["c"] / 100, "v": x.get("v")})
+    den = sum(r["peso"] for r in rows)
+    if den < 0.6 * sum(pesos.values()):
+        return None
+    cesta = sum(r["contrib"] for r in rows) / den * 100          # variação implícita do índice, em %
+    rows.sort(key=lambda r: -abs(r["contrib"]))
+    return {"lista": rows, "cesta_var": cesta, "cobertura": den, "sobem": sum(1 for r in rows if r["c"] > 0.05),
+            "caem": sum(1 for r in rows if r["c"] < -0.05), "n": len(rows),
+            "peso_sobem": sum(r["peso"] for r in rows if r["c"] > 0.05), "peso_caem": sum(r["peso"] for r in rows if r["c"] < -0.05)}
+
 
 def _kind(r: dict) -> str:
     t, s = r.get("type"), r.get("subtype") or ""

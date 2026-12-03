@@ -937,6 +937,8 @@ class Engine:
             rows = [x for x in rows if x]
             # memória: grava previsões e resolve as vencidas
             self._remember(k, rows, d, intr[(k, "5")], base_ts, is_open, complete)
+            if k == "WIN":
+                self._win_closes = (dict(zip(d.dates, d.close)), d.dates[-1] if complete else d.dates[-2])
             lv = self._levels(bars, complete)
             par = self._parecidos(k, bars, complete, is_open, rows) if k == "WIN" else None
             ativos[k] = {
@@ -953,6 +955,8 @@ class Engine:
                             "M5": [list(b[:5]) for b in intr[(k, "5")][-160:]]},
             }
 
+        if "WIN" in ativos:
+            ativos["WIN"]["acoes"] = self._acoes_mini(ativos["WIN"], is_open)
         self._step("cruzando notícias, agenda e alertas")
         self._enrich_news(news_state, dd, dres)
         quotes = [q for q in (self._quote(a, daily[a.key]) for a in ASSETS) if q]
@@ -1282,6 +1286,53 @@ class Engine:
                 f"média de R$ {lg['liq_medio']:,.2f} — " + ("vantagem confirmada também no longo prazo." if g.get("longo_comprovado") else
                 "a vantagem NÃO aparece no longo prazo: é de uma fase recente do mercado; use tamanho reduzido."))
 
+    ACOES_CHECK = ((10, 30), (12, 0))     # fotos "mini × ações" por pregão (janela de 15 min a partir daí)
+    ACOES_LIMIAR = 0.3                   # pp de diferença entre o mini e a cesta ponderada das ações
+    ACOES_ESPERADO = 0.6                 # acerto do teste (8 meses de 15 min, poucos casos): fica EM OBSERVAÇÃO
+
+    def _acoes_mini(self, w: dict, is_open: bool) -> Optional[dict]:
+        """Ações que puxam o índice agora e a diferença entre o mini e o que as ações explicam.
+
+        Teste (mai-dez/2026, 15 min): quando o mini está >0,3 pp acima (abaixo) da cesta ponderada às 10h30 ou 12h, ele seguiu
+        para o mesmo lado até o fechamento em ~60-65 % das vezes, mas em só 20-30 casos — não comprovado. Por isso a regra é
+        gravada e conferida ao vivo (horizonte "Mini × ações") e fica marcada EM OBSERVAÇÃO até juntar casos suficientes."""
+        pux = market_b3.puxadores(self.b3.get("papeis", []), market_b3.load_pesos(self.data_dir))
+        # resolve as fotos vencidas com o fechamento do dia
+        closes, last_done = getattr(self, "_win_closes", ({}, ""))
+        for due, ref, _p in self.mem.pending("WIN", "Mini × ações"):
+            day = due.split("|")[0]
+            if day in closes and day <= last_done:
+                self.mem.resolve("WIN", "Mini × ações", due, closes[day], ref)
+        if not pux:
+            return None
+        base = w.get("fech_ant") or w.get("preco")
+        for r in pux["lista"]:
+            r["pts"] = r["contrib"] / 100 * base
+        out = {**pux, "lista": pux["lista"][:16], "cesta_pts": pux["cesta_var"] / 100 * base,
+               "tempo_real": bool(self.b3_rt_liq), "mini_var": w.get("var")}
+        now = brt(time.time())
+        mins = now.hour * 60 + now.minute
+        if not (is_open and 10 * 60 + 15 <= mins <= 17 * 60):
+            out["nota"] = "A comparação mini × ações vale com as duas bolsas abertas (10h15 às 17h)."
+            return out
+        if not self.b3_rt_liq:
+            out["nota"] = ("As ações estão chegando com ~15 min de atraso (sem o MetaTrader): a comparação com o mini, que é em tempo "
+                           "real, ficaria distorcida. Abra o MetaTrader para ver a diferença.")
+            return out
+        dv = (w.get("var") or 0) - pux["cesta_var"]
+        out["diferenca_pp"] = dv
+        out["diferenca_pts"] = dv / 100 * base
+        lado = 1 if dv > self.ACOES_LIMIAR else -1 if dv < -self.ACOES_LIMIAR else 0
+        out["lado"] = lado
+        rows = self.mem.resolved("WIN", "Mini × ações", 200)
+        out["ao_vivo"] = {"n": len(rows), "acertos": sum(1 for p, o in rows if (p >= 0.5) == (o == 1))}
+        if lado:
+            for hh, mm in self.ACOES_CHECK:
+                if hh * 60 + mm <= mins < hh * 60 + mm + 15:
+                    self.mem.record("WIN", "Mini × ações", f"{now.strftime('%Y-%m-%d')}|{hh}h{mm:02d}", w["preco"],
+                                    0.5 + (self.ACOES_ESPERADO - 0.5) * lado)
+        return out
+
     FECHO_CHECK = (11, 14)
     SAUDE_JANELA = 20          # últimas previsões conferidas usadas na comparação
     SAUDE_MIN = 8              # abaixo disso: poucos dados para julgar
@@ -1293,7 +1344,8 @@ class Engine:
         Abaixo do esperado = a chance de acertar tão pouco por azar, se o teste estivesse certo, é menor que 5 %."""
         out = []
         alvo = [("WIN", "Gap sinal forte"), ("WIN", "Abertura"), ("WDO", "Abertura"), ("WIN", "Fecho de hoje"),
-                ("WDO", "Fecho de hoje"), ("WIN", "Diário"), ("WDO", "Diário")]
+                ("WDO", "Fecho de hoje"), ("WIN", "Diário"), ("WDO", "Diário"),
+                ("WIN", "Mini × ações")]
         for k, hz in alvo:
             rows = self.mem.resolved(k, hz, self.SAUDE_JANELA)
             n = len(rows)
