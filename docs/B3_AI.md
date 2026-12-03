@@ -228,3 +228,16 @@ com gestão de risco. Não é recomendação de investimento.
   ⚡ MOVIMENTO BRUSCO, 📊 DADO DIVULGADO e 🚨 ALERTA (restrinja com `B3AI_TELEGRAM_NIVEIS`), e em dia de pregão, entre 8h20
   (`B3AI_TELEGRAM_PREABERTURA`) e 9h, o resumo antes da abertura: previsão da abertura, gatilho do gap forte e eventos do dia.
   `testar_telegram.bat` (`python -m b3_ai --fonte mt5 telegram --resumo`) envia esse resumo na hora.
+
+
+## Novidades com som
+
+O quadro **🔔 Novidades**, no topo do painel, lista cada aviso novo (gap forte, Banco Central, movimento brusco, dado divulgado,
+alerta, atenção, agenda) e cada manchete relevante nova (com o efeito provável no índice). As manchetes de InfoMoney e G1 são
+checadas a cada 2 minutos; as do Google Notícias, a cada 30. Na primeira leitura o painel só memoriza o que já existia.
+
+- **Som no Windows**: toca pelo próprio Python (`winsound`), mesmo com o navegador atrás do MetaTrader — três bipes agudos para
+  os avisos importantes, dois bipes curtos para notícia (no máximo um a cada 20 s). Escolha no painel: tudo · só importantes ·
+  desligado (ou `B3AI_SOM` no `.env`).
+- **Aviso no canto da tela**: o botão "Ativar notificações" libera as notificações do navegador, que aparecem por cima do
+  MetaTrader; o título da aba pisca com o número de novidades enquanto o painel está escondido.

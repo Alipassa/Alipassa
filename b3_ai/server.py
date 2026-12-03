@@ -119,6 +119,23 @@ def make_handler(svc: Service):
             if self.path == "/api/refresh":
                 svc.wake.set()
                 self._json({"ok": True})
+            elif self.path == "/api/som":
+                try:
+                    n = int(self.headers.get("Content-Length") or 0)
+                    body = json.loads(self.rfile.read(min(n, 1000)) or b"{}")
+                    nivel, quiet = body.get("nivel", ""), bool(body.get("silencioso"))
+                except Exception:  # noqa: BLE001
+                    nivel, quiet = "", True
+                if nivel in ("tudo", "importantes", "desligado"):
+                    svc.engine.som = nivel
+                    with svc.engine.lock:
+                        if isinstance(svc.engine.state.get("som"), dict):
+                            svc.engine.state["som"]["nivel"] = nivel
+                    if nivel != "desligado" and not quiet:
+                        svc.engine._beep(True)              # toca na hora, para conferir o volume
+                    self._json({"ok": True, "nivel": nivel})
+                else:
+                    self._json({"ok": False}, 400)
             elif self.path == "/api/analise":
                 self._json(_clean(svc.engine.run_ai()))   # opinião local, instantânea
             else:

@@ -118,3 +118,17 @@ def fetch_news(max_age_days: float = 7.0, previous: list[dict] | None = None, pa
     for it in items:
         it.pop("_cls", None)              # classificação é refeita sobre o conjunto mesclado
     return dedupe(items, max_age_days), errors
+
+
+def fetch_direct(previous: list[dict] | None = None, max_age_days: float = 7.0) -> tuple[list[dict], list[str]]:
+    """Só os feeds diretos (InfoMoney, G1): leves e sem recusa do Google, servem para a checagem rápida de novidades."""
+    errors: list[str] = []
+    items: list[dict] = list(previous or [])
+    for scope, url, src in DIRECT:
+        try:
+            items += parse_rss(fetch(url, timeout=10, retries=0), scope, src)
+        except DataError as e:
+            errors.append(str(e))
+    for it in items:
+        it.pop("_cls", None)
+    return dedupe(items, max_age_days), errors

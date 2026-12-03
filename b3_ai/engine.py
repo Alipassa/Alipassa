@@ -21,6 +21,10 @@ OPEN_LEADER = {"WIN": ("OANDA:SPX500USD", 1, "S&P 500"), "WDO": ("FX_IDC:USDMXN"
 DAILY_BARS = 1800
 INTRA_BARS = 5000
 ES = BY_KEY["ES"].tv
+SOM_NIVEIS = ("tudo", "importantes", "desligado")
+FEED_IMPORTANTE = {"ESTRATÉGIA", "BANCO CENTRAL", "MOVIMENTO BRUSCO", "DADO DIVULGADO", "ALERTA"}
+FEED_ICONE = {"ALERTA": "🚨", "ATENÇÃO": "⚠️", "AGENDA": "📅", "REVERSÃO": "🔄", "ESTRATÉGIA": "🎯", "BANCO CENTRAL": "🏦",
+              "MOVIMENTO BRUSCO": "⚡", "DADO DIVULGADO": "📊", "NOTÍCIA": "📰"}
 WEEKDAYS = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
 
 
@@ -81,6 +85,15 @@ class Engine:
         self._b3_scan_ts = 0.0
         self._focus_cache: tuple[float, dict] = (0.0, {})
         self._alerts_sent: set[str] = set()
+        # novidades: tudo o que aparece de novo (notícia relevante ou aviso), com som no Windows
+        self._feed: list[dict] = []
+        self._feed_seen: set[str] = set()
+        self._feed_primed = False
+        self._quick_try = 0.0
+        self._beep_ts = 0.0
+        self.som = (os.environ.get("B3AI_SOM") or "tudo").strip().lower()
+        if self.som not in SOM_NIVEIS:
+            self.som = "tudo"
         self.ai: dict = {}           # última análise escrita pelo analista com IA (sob demanda)
 
     def _step(self, nome: str) -> None:
@@ -178,6 +191,24 @@ class Engine:
             self._news_busy, self._news_try = True, time.time()
             self._news_thread = threading.Thread(target=self._news_refresh, name="b3-ai-noticias", daemon=True)
             self._news_thread.start()
+        elif self._news_cache[1] is not None and time.time() - self._quick_try > self.NEWS_QUICK:
+            self._news_busy, self._quick_try = True, time.time()     # checagem rápida: só InfoMoney e G1
+            self._news_thread = threading.Thread(target=self._news_quick, name="b3-ai-noticias-rapidas", daemon=True)
+            self._news_thread.start()
+
+    NEWS_QUICK = 120          # segundos entre as checagens rápidas de manchetes (feeds diretos, sem Google)
+
+    def _news_quick(self) -> None:
+        try:
+            items, _errs = news.fetch_direct(previous=self._news_items)
+            if items:
+                self._news_items = items
+                ts, _c, errs = self._news_cache
+                self._news_cache = (ts, news_ai.analyze(items), errs)
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            self._news_busy = False
 
     def _news_refresh(self) -> None:
         try:
@@ -1004,6 +1035,12 @@ class Engine:
         state["bc_resumo"] = bc_watch.summary(self.mem.bc_events(500))
         state["alertas"] = al
         try:
+            self._novidades(al, news_state, now)
+        except Exception:  # noqa: BLE001 — novidades nunca derrubam o ciclo
+            pass
+        state["novidades"] = list(reversed(self._feed[-40:]))
+        state["som"] = {"nivel": self.som, "servidor": os.name == "nt", "niveis": list(SOM_NIVEIS)}
+        try:
             self._telegram(al, tg_ativos, tg_agenda, now, tg_open)
         except Exception:  # noqa: BLE001 — aviso nunca derruba o ciclo
             pass
@@ -1017,6 +1054,56 @@ class Engine:
             print(f"[b3-ai] primeira leitura concluída em {time.time() - t0:.0f}s", flush=True)
         self.ciclos += 1
         return state
+
+    def _novidades(self, al: list[dict], news_state: Optional[dict], now: float) -> list[dict]:
+        """Junta o que apareceu de novo desde o ciclo anterior: avisos (por chave) e manchetes relevantes (por título).
+        Na primeira leitura só memoriza o que já existia, para não tocar o som por notícias antigas."""
+        cand = []
+        for a in al:
+            cand.append({"chave": "a|" + a["chave"], "tipo": a["nivel"], "titulo": a["titulo"], "texto": a.get("texto", ""),
+                         "lado": a.get("lado", 0), "ativo": a.get("ativo"), "link": "", "fonte": "painel",
+                         "importante": a["nivel"] in FEED_IMPORTANTE, "ts_pub": now})
+        for scope, lst in (("BR", (news_state or {}).get("nacionais") or []), ("INT", (news_state or {}).get("internacionais") or [])):
+            for n in lst:
+                if now - (n.get("ts") or 0) > 3 * 3600:
+                    continue                     # manchete de mais de 3 horas não é novidade
+                key = "n|" + re.sub(r"\W+", "", n["titulo"].lower())[:70]
+                cand.append({"chave": key, "tipo": "NOTÍCIA", "titulo": n["titulo"], "texto": ", ".join(n.get("temas") or []),
+                             "lado": n.get("ibov", 0), "ativo": "WIN", "link": n.get("link", ""), "fonte": n.get("fonte", ""),
+                             "escopo": scope, "importante": False, "ts_pub": n.get("ts") or now})
+        new = [c for c in cand if c["chave"] not in self._feed_seen]
+        self._feed_seen.update(c["chave"] for c in new)
+        if not self._feed_primed:
+            self._feed_primed = True
+            return []
+        for c in new:
+            c["ts"] = now
+            c["icone"] = FEED_ICONE.get(c["tipo"], "🔔")
+        self._feed = (self._feed + sorted(new, key=lambda c: (not c["importante"], -c["ts_pub"])))[-80:]
+        if new:
+            self._beep(any(c["importante"] for c in new))
+        return new
+
+    def _beep(self, importante: bool) -> None:
+        """Som no próprio Windows (toca mesmo com o navegador escondido atrás do MetaTrader)."""
+        if os.name != "nt" or self.som == "desligado" or (self.som == "importantes" and not importante):
+            return
+        if not importante and time.time() - self._beep_ts < 20:
+            return                               # várias manchetes seguidas: um som só
+        self._beep_ts = time.time()
+
+        def play() -> None:
+            try:
+                import winsound
+                seq = [(1320, 180), (0, 90), (1320, 180), (0, 90), (1760, 380)] if importante else [(880, 140), (0, 60), (1175, 200)]
+                for f, d in seq:
+                    if f:
+                        winsound.Beep(f, d)
+                    else:
+                        time.sleep(d / 1000)
+            except Exception:  # noqa: BLE001
+                pass
+        threading.Thread(target=play, name="b3-ai-som", daemon=True).start()
 
     # Telegram: os avisos que valem a pena receber no celular (os de vantagem medida e os de risco), e um resumo antes da abertura.
     TG_NIVEIS = {"ESTRATÉGIA": "🎯", "BANCO CENTRAL": "🏦", "MOVIMENTO BRUSCO": "⚡", "DADO DIVULGADO": "📊", "ALERTA": "🚨"}

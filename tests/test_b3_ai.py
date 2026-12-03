@@ -954,3 +954,32 @@ class TelegramPreopenTest(unittest.TestCase):
         self.assertIn("B3AI_ALERTA=0.9", txt)
         os.environ.pop("TELEGRAM_BOT_TOKEN", None)
         os.environ.pop("TELEGRAM_CHAT_ID", None)
+
+
+class NovidadesTest(unittest.TestCase):
+    def _eng(self):
+        from b3_ai.engine import Engine
+        e = Engine.__new__(Engine)
+        e._feed, e._feed_seen, e._feed_primed, e._beep_ts, e.som = [], set(), False, 0.0, "tudo"
+        e.beeps = []
+        e._beep = lambda imp: e.beeps.append(imp)
+        return e
+
+    def test_first_read_is_silent_then_only_new_items_sound(self):
+        now = 1_800_000_000.0
+        e = self._eng()
+        news_state = {"nacionais": [{"titulo": "Copom mantém Selic", "fonte": "G1", "link": "", "ts": now - 600, "temas": ["juros"], "ibov": 1}],
+                      "internacionais": [{"titulo": "Old news", "fonte": "X", "link": "", "ts": now - 5 * 3600, "ibov": 0}]}
+        al = [{"nivel": "AGENDA", "chave": "ag1", "titulo": "Payroll amanhã", "lado": 0}]
+        self.assertEqual(e._novidades(al, news_state, now), [])          # 1ª leitura: só memoriza
+        self.assertEqual(e.beeps, [])
+        news_state["nacionais"].append({"titulo": "Dólar dispara após fala do Fed", "fonte": "InfoMoney", "link": "", "ts": now, "ibov": -1})
+        al.append({"nivel": "BANCO CENTRAL", "chave": "bc1", "titulo": "BC anuncia leilão", "lado": -1})
+        new = e._novidades(al, news_state, now + 60)
+        self.assertEqual(len(new), 2)
+        self.assertEqual(new[0]["tipo"], "BANCO CENTRAL")                 # importante primeiro
+        self.assertTrue(new[0]["importante"])
+        self.assertEqual(e.beeps, [True])
+        self.assertEqual(e._novidades(al, news_state, now + 120), [])     # nada novo: sem som
+        self.assertEqual(e.beeps, [True])
+        self.assertFalse(any("Old news" in x["titulo"] for x in e._feed))  # manchete de mais de 3 h não é novidade
