@@ -1066,6 +1066,100 @@ class VesperaAlvoTest(unittest.TestCase):
         self.assertEqual(SIM.gap_result(t, target_fill=1.0), 10)     # tocou o fechamento de ontem: sai no alvo
 
 
+class FakeMT5Ticks:
+    """MetaTrader falso: negócios do WINZ26 com lado agressor (compra 3 contratos, venda 1, a cada minuto)."""
+    TIMEFRAME_D1, COPY_TICKS_TRADE = 16408, 2
+
+    def __init__(self, flags=True):
+        import numpy as np
+        self.np, self.flags = np, flags
+
+    def symbol_select(self, sym, on):
+        return sym.startswith("WIN")
+
+    def copy_rates_range(self, sym, tf, a, b):
+        return self.np.array([(0, 1e6 if sym == "WINZ26" else 10.0)], dtype=[("time", "i8"), ("real_volume", "f8")])
+
+    def copy_rates_from_pos(self, sym, tf, i, n):
+        return self.copy_rates_range(sym, tf, None, None)
+
+    def copy_ticks_range(self, sym, a, b, how):
+        from datetime import timezone
+        t0, t1 = int(a.replace(tzinfo=timezone.utc).timestamp()), int(b.replace(tzinfo=timezone.utc).timestamp())
+        day0 = t0 - t0 % 86400
+        rows = []
+        for m in range(9 * 60, 18 * 60 + 25):
+            t = day0 + m * 60
+            if not (t0 <= t < t1):
+                continue
+            p = 170000 + (m - 540) * 5
+            rows.append((t, t * 1000, p, 3, 3.0, 32 if self.flags else 0, p - 5, p))
+            rows.append((t + 1, (t + 1) * 1000, p - 5 if not self.flags else p, 1, 1.0, 64 if self.flags else 0, p - 5, p))
+        return self.np.array(rows, dtype=[("time", "i8"), ("time_msc", "i8"), ("last", "f8"), ("volume", "u8"), ("volume_real", "f8"),
+                                          ("flags", "u4"), ("bid", "f8"), ("ask", "f8")])
+
+
+class FluxoTest(unittest.TestCase):
+    def test_contratos(self):
+        from datetime import date
+        from b3_ai import fluxo
+        self.assertEqual(fluxo.win_contracts(date(2026, 12, 3)), ["WINZ26", "WING27"])
+        self.assertEqual(fluxo.win_contracts(date(2026, 12, 17)), ["WING27", "WINJ27"])    # depois do vencimento de dezembro
+
+    def test_coleta_e_saldo(self):
+        import tempfile
+        from b3_ai import fluxo
+        with tempfile.TemporaryDirectory() as d:
+            r = fluxo.collect(FakeMT5Ticks(), d, days=6, log=lambda *_: None)
+            self.assertGreaterEqual(r["baixados"], 3)
+            self.assertEqual(r["lado"], ["B3"])
+            days = fluxo.load_days(d)
+            self.assertTrue(days and days[0]["simbolo"] == "WINZ26")
+            bk = days[0]["buckets"]
+            self.assertEqual(bk[0]["m"], 540)
+            self.assertAlmostEqual(sum(b["vb"] for b in bk) / sum(b["vs"] for b in bk), 3.0)
+
+    def test_regra_de_tick(self):
+        from b3_ai import fluxo
+        ag = fluxo.aggregate_ticks(FakeMT5Ticks(flags=False).copy_ticks_range("WINZ26", *self._range(), 2))
+        self.assertEqual(ag["lado"], "regra de tick")
+        b = ag["buckets"][0]
+        self.assertEqual((b["vb"], b["vs"]), (15.0, 5.0))      # no preço da oferta = compra; na demanda = venda
+
+    def _range(self):
+        from datetime import datetime, timedelta
+        d = datetime(2026, 12, 2)
+        return d + timedelta(hours=8), d + timedelta(hours=19)
+
+    def test_ao_vivo_incremental(self):
+        from datetime import datetime, timezone
+        from b3_ai import fluxo
+        lv, mt = fluxo.LiveFlow(), FakeMT5Ticks()
+        t = datetime(2026, 12, 2, 13, 0, tzinfo=timezone.utc).timestamp()      # 10h de Brasília
+        a = lv.update(mt, "WINZ26", t)
+        b = lv.update(mt, "WINZ26", t + 1800)                                    # 30 min depois: só os negócios novos
+        self.assertEqual(a["compras"], 3 * 62)                                    # 9h00 a 10h01 (janela de folga de 2 min)
+        self.assertEqual(b["compras"], 3 * 92)
+        self.assertAlmostEqual(b["saldo_pct"], 0.5)
+
+    def test_estudo_sem_efeito_nao_aprova(self):
+        import random
+        from b3_ai import fluxo
+        random.seed(3)
+        days = []
+        for i in range(70):
+            p, bk = 170000.0, []
+            for m in range(fluxo.ABRE, fluxo.FECHA, 5):
+                o = p
+                p += random.gauss(0, 60)
+                bk.append({"m": m, "o": o, "h": max(o, p), "l": min(o, p), "c": p, "vb": 1000 + random.random() * 300,
+                           "vs": 1000 + random.random() * 300, "bb": 0, "bs": 0, "n": 50})
+            days.append({"data": f"2026-{1 + i // 28:02d}-{1 + i % 28:02d}", "buckets": bk, "lado": "B3"})
+        S = fluxo.study(days)
+        self.assertIsNone(S["escolhida"])
+        self.assertIn("nenhuma regra", S["veredito"])
+
+
 class RollDaysTest(unittest.TestCase):
     def test_win_roll_is_session_after_expiry(self):
         from b3_ai.data import calendar as cal

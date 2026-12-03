@@ -10,7 +10,7 @@ import time
 from datetime import datetime, timedelta
 from typing import Optional
 
-from . import alerts, analogs, bc_watch, market_b3, model as M, news_ai, opinion, patterns, simulate, stats as st, technical as T
+from . import alerts, analogs, bc_watch, fluxo, market_b3, model as M, news_ai, opinion, patterns, simulate, stats as st, technical as T
 from .data import bcb, calendar as cal, focus, mt5 as mt5feed, mt5_calendar as mcal, news, tradingview as tv, yahoo
 from .data.http import DataError
 from .memory import Memory
@@ -985,6 +985,7 @@ class Engine:
 
         if "WIN" in ativos:
             ativos["WIN"]["acoes"] = self._acoes_mini(ativos["WIN"], is_open)
+            ativos["WIN"]["fluxo"] = self._fluxo(ativos["WIN"], is_open)
         self._step("cruzando notícias, agenda e alertas")
         self._enrich_news(news_state, dd, dres)
         quotes = [q for q in (self._quote(a, daily[a.key]) for a in ASSETS) if q]
@@ -1317,6 +1318,56 @@ class Engine:
                 f"média de R$ {lg['liq_medio']:,.2f} — " + ("vantagem confirmada também no longo prazo." if g.get("longo_comprovado") else
                 "a vantagem NÃO aparece no longo prazo: é de uma fase recente do mercado; use tamanho reduzido."))
 
+    def _fluxo(self, w: dict, is_open: bool) -> dict:
+        """Fluxo de agressão de hoje (MetaTrader) + o veredito do estudo (python -m b3_ai --fonte mt5 fluxo).
+
+        Só vira sinal se o estudo aprovou uma regra na 2ª metade dos dias; aí cada sinal é gravado e conferido no fechamento
+        (horizonte "Fluxo de agressão"), como as outras previsões."""
+        S = fluxo.load_study(self.data_dir)
+        est = None
+        if S:
+            e = S.get("escolhida")
+            est = {"dias": S.get("dias"), "periodo": S.get("periodo"), "veredito": S.get("veredito"), "gerado": S.get("gerado"),
+                   "lado": S.get("lado"), "gap": S.get("gap"),
+                   "escolhida": {k: e[k] for k in ("nome", "familia", "horario", "limiar", "teste2")} if e else None}
+        closes, last_done = getattr(self, "_win_closes", ({}, ""))
+        for due, ref, _p in self.mem.pending("WIN", "Fluxo de agressão"):
+            day = due.split("|")[0]
+            if day in closes and day <= last_done:
+                self.mem.resolve("WIN", "Fluxo de agressão", due, closes[day], ref)
+        out: dict = {"estudo": est}
+        if self.mt5 is None:
+            out["nota"] = "O fluxo de agressão vem do times & trades do MetaTrader: abra o painel pelo rodar_painel_tempo_real_MT5.bat."
+            return out
+        if not hasattr(self, "_live_flow"):
+            self._live_flow = fluxo.LiveFlow()
+        try:
+            live = self.mt5.flow(self._live_flow)
+        except Exception as e:  # noqa: BLE001
+            live = None
+            out["nota"] = f"fluxo pelo MetaTrader: {e}"
+        if not live:
+            out.setdefault("nota", "Sem negócios do mini índice hoje no MetaTrader (pregão ainda não abriu?).")
+            return out
+        bk = live.pop("buckets")
+        out.update(live)
+        e = (S or {}).get("escolhida")
+        if e and is_open and e["familia"] != "curto" and live["minuto"] >= e["horario"]:
+            dl, vol, big, _l, pT = fluxo._cum(bk, e["horario"])
+            x = (big if e["familia"] == "grandes" else dl) / vol if vol else 0.0
+            sd = 1 if x >= e["limiar"] else -1 if x <= -e["limiar"] else 0
+            if e["familia"] == "contra":
+                sd = -sd
+            if e["familia"] == "diverg" and pT is not None and (pT - bk[0]["o"]) * sd >= 0:
+                sd = 0
+            out["sinal"] = {"lado": sd, "valor": x, "horario": fluxo.hm(e["horario"]), "preco": pT}
+            if sd and pT and live["minuto"] < e["horario"] + 20:
+                p = 0.5 + (e["teste2"]["acerto"] - 0.5) * sd
+                self.mem.record("WIN", "Fluxo de agressão", f"{brt(time.time()).strftime('%Y-%m-%d')}|{fluxo.hm(e['horario'])}", pT, p)
+        rows = self.mem.resolved("WIN", "Fluxo de agressão", 200)
+        out["ao_vivo"] = {"n": len(rows), "acertos": sum(1 for p, o in rows if (p >= 0.5) == (o == 1))}
+        return out
+
     ACOES_CHECK = ((10, 30), (12, 0))     # fotos "mini × ações" por pregão (janela de 15 min a partir daí)
     ACOES_LIMIAR = 0.3                   # pp de diferença entre o mini e a cesta ponderada das ações
     ACOES_ESPERADO = 0.6                 # acerto do teste (8 meses de 15 min, poucos casos): fica EM OBSERVAÇÃO
@@ -1376,7 +1427,7 @@ class Engine:
         out = []
         alvo = [("WIN", "Gap sinal forte"), ("WIN", "Abertura"), ("WDO", "Abertura"), ("WIN", "Fecho de hoje"),
                 ("WDO", "Fecho de hoje"), ("WIN", "Diário"), ("WDO", "Diário"),
-                ("WIN", "Mini × ações")]
+                ("WIN", "Mini × ações"), ("WIN", "Fluxo de agressão")]
         for k, hz in alvo:
             rows = self.mem.resolved(k, hz, self.SAUDE_JANELA)
             n = len(rows)

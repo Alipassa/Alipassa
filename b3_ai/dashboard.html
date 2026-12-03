@@ -91,6 +91,10 @@ canvas{width:100%;height:100%;display:block}
 #tip{position:fixed;pointer-events:none;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;font-size:12px;display:none;z-index:9;box-shadow:0 4px 14px rgba(0,0,0,.3)}
 input,select{font:inherit;color:var(--text);background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:6px 10px}
 #opView{display:none}
+.fxbar{display:flex;height:10px;border-radius:5px;overflow:hidden;margin:6px 0}.fxbar i{display:block}
+.fxh{display:flex;gap:2px;height:64px;margin:8px 0 2px}.fxh div{flex:1;display:flex;flex-direction:column}
+.fxh span{flex:1;display:flex}.fxh .p{align-items:flex-end;border-bottom:1px solid var(--border)}.fxh .n{align-items:flex-start}.fxh b{width:100%}
+.fxl{display:flex;gap:2px;font-size:10px;color:var(--faint)}.fxl span{flex:1;text-align:center}
 .pux{display:flex;flex-wrap:wrap;gap:3px;margin:8px 0}
 .pux div{flex:1 1 0;min-width:62px;padding:5px 6px;border-radius:6px;line-height:1.25;color:var(--text)}
 .pux b{display:block;font-size:12px}.pux span{font-size:11px}
@@ -174,6 +178,7 @@ footer{margin-top:20px;color:var(--muted);font-size:12px}
     </div>
     <div id="rkOut" class="small" style="margin-top:10px"></div>
   </div>
+  <div class="card"><h2>Fluxo de agressão — mini índice</h2><div id="opFx" class="small"></div></div>
   <div class="card"><h2>Ações que puxam o mini índice</h2><div id="opPux" class="small"></div></div>
   <div class="card"><h2>Dias parecidos com hoje — mini índice</h2><div id="opPar" class="small"></div></div>
   <div class="card"><h2>Hoje — agenda e avisos que valem</h2><div id="opHoje" class="small"></div></div>
@@ -204,6 +209,8 @@ footer{margin-top:20px;color:var(--muted);font-size:12px}
     <div id="trend"></div>
     <h3>Estratégia: devolução de gap na abertura</h3>
     <div class="small" id="gapBox"></div>
+    <h3>Fluxo de agressão (times &amp; trades)</h3>
+    <div class="small" id="fxBox"></div>
     <h3>Ações que puxam o índice</h3>
     <div class="small" id="puxBox"></div>
     <h3>Dias parecidos com hoje</h3>
@@ -456,6 +463,7 @@ function render(){
   $("saudeFull").innerHTML=renderSaude();
   $("parBox").innerHTML=renderParecidos();$("opPar").innerHTML=renderParecidos();
   $("puxBox").innerHTML=renderPux();$("opPux").innerHTML=renderPux();
+  $("fxBox").innerHTML=renderFx();$("opFx").innerHTML=renderFx();
   renderAgora(); renderAlerts(); renderNov(); renderOp(); renderSynth(); renderAI(); renderBC(); renderAgenda(); renderAnalysts();
   renderNews(); renderIntl(); renderB3Summary();
   $("foot").textContent=S.aviso_legal;
@@ -630,6 +638,8 @@ function renderAgora(){
   Object.values(S.ativos).forEach(A=>{const R=A.prob.find(r=>r.horizonte===hzn);if(!R)return;const f=forca(R),up=R.p_alta>=.5;
     L.push(`${esc(A.nome)} — ${hzn.toLowerCase()}: `+(f.k==="flat"?`<span class="muted">${Math.round(R.p_alta*100)}% × ${Math.round(R.p_queda*100)}%, sem lado definido</span> `:
       `<b class="${up?"up":"down"}">${up?"▲ acima":"▼ abaixo"} ${hzn==="Abertura"?"do último fechamento":"do fechamento anterior"} (${Math.round(Math.max(R.p_alta,R.p_queda)*100)}%)</b> `)+fzChip(f))});
+  const FX=W&&W.fluxo;
+  if(FX&&FX.sinal&&FX.sinal.lado)L.push(`🌊 Fluxo de agressão às ${esc(FX.sinal.horario)}: saldo ${FX.sinal.valor>0?"+":""}${nf(FX.sinal.valor*100,1)}% → <b class="${FX.sinal.lado>0?"up":"down"}">${FX.sinal.lado>0?"▲ compra":"▼ venda"} até o fechamento</b> <span class="fz mod">EM OBSERVAÇÃO</span>`);
   const PX=W&&W.acoes;
   if(PX&&PX.lado)L.push(`📊 Mini ${PX.lado>0?"acima":"abaixo"} do que as ações explicam (${nf(Math.abs(PX.diferenca_pp),2)} pp): costuma seguir ${PX.lado>0?"▲ para cima":"▼ para baixo"} até o fechamento <span class="fz mod">EM OBSERVAÇÃO</span>`);
   const nowH=new Date().toTimeString().slice(0,5);
@@ -656,6 +666,26 @@ function renderParecidos(){
   return `<p style="margin:0 0 6px">${P.hipotetico?`Se abrir com o gap esperado pelo exterior (${pct(P.gap_pct)}): `:`Abertura de hoje com gap de ${pct(P.gap_pct)}: `}nos ${P.n} pregões mais parecidos dos últimos ${nf(P.anos,0)} anos, o índice ${lado} (média ${pct(P.media_oc_pct)}); fechou acima do fechamento anterior em ${P.acima_anterior}. ${fzChip(f)}</p>
     <p class="muted" style="margin:0 0 6px">Parecido = tamanho e lado do gap, abrir fora da faixa de ontem, pregão de ontem, tendência de 20 pregões e volatilidade. Conferido em ${nf(V.n)} pregões que o método não viu: acertou o lado ${V.acerto!=null?nf(V.acerto*100,0)+"%":"—"} das vezes${V.acerto_consenso!=null?` (${nf(V.acerto_consenso*100,0)}% quando 70% dos vizinhos concordam)`:""}${V.acerto!=null&&V.acerto<.55?" — por isso fica como cara ou coroa: serve de contexto, não de sinal":""}.</p>
     <details><summary class="muted">Ver os dias</summary><table class="small" style="width:100%"><tbody>`+P.lista.map(x=>`<tr><td>${esc(x.data.split("-").reverse().join("/"))}</td><td>gap ${pct(x.gap_pct)}</td><td>abertura→fecho ${chg(x.oc_pct)}</td><td>dia ${chg(x.cc_pct)}</td></tr>`).join("")+`</tbody></table></details>`}
+function renderFx(){
+  const X=S.ativos.WIN&&S.ativos.WIN.fluxo;if(!X)return'<span class="muted">—</span>';
+  const E=X.estudo,ER=E&&E.escolhida,sg=v=>(v>0?"+":"")+nf(v,0),L=[];
+  if(X.compras!=null){const tot=X.compras+X.vendas||1,pb=X.compras/tot*100;
+    L.push(`<p style="margin:0">Compradores agressivos <b class="up">${nf(X.compras)}</b> × vendedores agressivos <b class="down">${nf(X.vendas)}</b> contratos → saldo <b class="${cls(X.saldo)}">${sg(X.saldo)} (${X.saldo_pct>0?"+":""}${nf(X.saldo_pct*100,1)}%)</b></p>
+      <div class="fxbar"><i style="width:${pb}%;background:var(--up)"></i><i style="width:${100-pb}%;background:var(--down)"></i></div>
+      <p style="margin:0 0 4px">Últimos 15 min: <b class="${cls(X.saldo_15)}">${sg(X.saldo_15)} (${X.saldo_15_pct>0?"+":""}${nf(X.saldo_15_pct*100,1)}%)</b> · lotes grandes (50+): <b class="${cls(X.grandes)}">${sg(X.grandes)}</b> · ${nf(X.negocios)} negócios no ${esc(X.simbolo||"")}${X.lado==="regra de tick"?' · <span class="muted">lado estimado pela regra de tick</span>':""}</p>`);
+    const H=X.meia_hora||[],mx=Math.max(1,...H.map(h=>Math.abs(h[1])));
+    if(H.length)L.push('<div class="fxh">'+H.map(h=>{const ht=Math.max(3,Math.abs(h[1])/mx*100),bar=`<b style="height:${ht}%;background:var(--${h[1]>=0?"up":"down"})"></b>`;
+      return `<div title="${String(Math.floor(h[0]/60)).padStart(2,"0")}h${String(h[0]%60).padStart(2,"0")}: saldo ${sg(h[1])}"><span class="p">${h[1]>=0?bar:""}</span><span class="n">${h[1]<0?bar:""}</span></div>`}).join("")+
+      '</div><div class="fxl">'+H.map(h=>`<span>${h[0]%60?"":Math.floor(h[0]/60)+"h"}</span>`).join("")+'</div><p class="faint" style="margin:0 0 6px">Saldo de cada meia hora (verde = mais compra agressiva).</p>');}
+  if(X.nota)L.push(`<p class="muted" style="margin:0 0 6px">${esc(X.nota)}</p>`);
+  if(!E)L.push('<p style="margin:0">Ainda não estudado: rode <b>estudo_fluxo.bat</b> (com o MetaTrader aberto) para testar se o fluxo antecipa o mini. Até lá, é só contexto, <span class="fz flat">SEM SINAL</span>.</p>');
+  else if(!ER)L.push(`<p style="margin:0">Estudo com ${nf(E.dias)} pregões (${esc((E.periodo||[]).join(" a "))}): ${esc(E.veredito)} <span class="fz flat">SEM SINAL</span></p>`);
+  else{const T2=ER.teste2,SI=X.sinal,V=X.ao_vivo||{};
+    L.push(`<p style="margin:0 0 4px"><b>Regra aprovada no estudo</b> (${nf(E.dias)} pregões): ${esc(ER.nome)}, olhando às ${esc(String(Math.floor(ER.horario/60))+"h"+String(ER.horario%60).padStart(2,"0"))} com saldo de ${nf(ER.limiar*100,0)}% ou mais. Nos dias que não viu: ${T2.n} operações, <b>${nf(T2.acerto*100,0)}%</b> de acerto, média <b class="${cls(T2.liq)}">${rs(T2.liq)}</b>. <span class="fz mod">EM OBSERVAÇÃO</span></p>`);
+    if(SI)L.push(SI.lado?`<p style="margin:0 0 4px"><b class="${SI.lado>0?"up":"down"}">Hoje às ${esc(SI.horario)}: saldo ${SI.valor>0?"+":""}${nf(SI.valor*100,1)}% → ${SI.lado>0?"▲ COMPRA":"▼ VENDA"} a partir de ${nf(SI.preco,0)}, até o fechamento</b></p>`:`<p class="muted" style="margin:0 0 4px">Hoje às ${esc(SI.horario)}: saldo ${nf(SI.valor*100,1)}%, abaixo do limiar — sem sinal.</p>`);
+    L.push(`<p class="muted" style="margin:0">Conferido ao vivo: ${V.n?`${V.acertos} de ${V.n}`:"ainda nenhum caso"}.</p>`);}
+  const G=E&&E.gap;if(G&&G.todos&&G.todos.n)L.push(`<p class="muted" style="margin:4px 0 0">Gap forte com o fluxo até 9h30 (alvo no gap fechado): `+Object.entries(G).filter(([k,v])=>v.n).map(([k,v])=>`${esc(k)}: ${v.n} ops, ${nf(v.acerto*100,0)}%, ${rs(v.liq)}`).join(" · ")+`</p>`);
+  return L.join("")}
 function renderPux(){
   const P=S.ativos.WIN&&S.ativos.WIN.acoes;
   if(!P)return'<span class="muted">Sem cotações das ações agora.</span>';

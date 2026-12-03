@@ -259,6 +259,33 @@ class MT5Feed:
         finally:
             self.lock.release()
 
+    def flow(self, live: Any) -> Optional[dict]:
+        """Fluxo de agressão de hoje no contrato do mini índice em negociação (ver b3_ai/fluxo.py). None se o terminal não responde."""
+        if not self.connected or not self.lock.acquire(timeout=2.0):
+            return None
+        try:
+            return live.update(self.mt5, self._contract_today(), time.time(), self.offset_h)
+        finally:
+            self.lock.release()
+
+    def _contract_today(self) -> str:
+        """O vencimento do mini índice mais negociado hoje (WINZ26...); a série contínua (WIN@) nem sempre tem os negócios."""
+        from datetime import date
+        from .. import fluxo
+        today = date.today().isoformat()
+        if getattr(self, "_ct", (None,))[0] == today:
+            return self._ct[1]
+        best, best_v = self.symbols.get("WIN", ""), -1.0
+        for sym in fluxo.win_contracts(date.today()):
+            if not self.mt5.symbol_select(sym, True):
+                continue
+            r = self.mt5.copy_rates_from_pos(sym, self.mt5.TIMEFRAME_D1, 0, 2)
+            v = float(r[-1]["real_volume"]) if r is not None and len(r) else 0.0
+            if v > best_v:
+                best, best_v = sym, v
+        self._ct = (today, best)
+        return best
+
     def _snapshot(self, extra_keys: Optional[list[str]] = None) -> dict:
         if not self.connected:
             self.connect()

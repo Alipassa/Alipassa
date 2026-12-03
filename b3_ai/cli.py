@@ -130,6 +130,33 @@ def cmd_gap(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_fluxo(args: argparse.Namespace) -> int:
+    """Baixa o times & trades do mini índice no MetaTrader e testa se o fluxo de agressão antecipa o preço."""
+    from . import fluxo, simulate as SIM
+    from .data import mt5 as mt5feed
+    from .model import bar_date
+    feed = mt5feed.MT5Feed()
+    feed.connect()
+    try:
+        print(f"Baixando os negócios do mini índice dos últimos {args.dias} dias (a 1ª vez demora; depois só os dias novos)...")
+        col = fluxo.collect(feed.mt5, args.dados, args.dias, offset_h=feed.offset_h)
+        daily = feed.bars("WIN", "1D")
+    finally:
+        feed.close()
+    T = SIM.gap_trades(daily, skip=SIM.skip_for("WIN", daily))
+    gaps = {bar_date(t["ts"]): t for t in T if SIM.gap_context(t) == 2}
+    S = fluxo.study(fluxo.load_days(args.dados), gaps)
+    fluxo.save(args.dados, S)
+    text = fluxo.report(S, col)
+    os.makedirs(args.saida, exist_ok=True)
+    path = os.path.join(args.saida, "fluxo_" + datetime.now(tz=BRT).strftime("%Y%m%d_%H%M") + ".md")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    print(text)
+    print(f"\nestudo gravado em {path} (o painel lê o resultado de {os.path.join(args.dados, 'fluxo_estudo.json')})")
+    return 0
+
+
 def cmd_gap_ativos(args: argparse.Namespace) -> int:
     from . import simulate
     text = simulate.run_gap_assets(_engine(args), args.acoes)
@@ -305,6 +332,10 @@ def main(argv: list[str] | None = None) -> int:
     gp = sub.add_parser("gap", help="estudo de uso da estratégia de devolução de gap (tamanho, direção, saída, stop, entrada)")
     gp.add_argument("--saida", default="relatorios")
     gp.set_defaults(func=cmd_gap)
+    fx = sub.add_parser("fluxo", help="baixa o times & trades do mini índice no MetaTrader e testa o fluxo de agressão")
+    fx.add_argument("--saida", default="relatorios")
+    fx.add_argument("--dias", type=int, default=150, help="quantos dias corridos para trás buscar")
+    fx.set_defaults(func=cmd_fluxo)
     ga = sub.add_parser("gap-ativos", help="testa a devolução de gap nas ações mais negociadas, no índice cheio e no micro S&P")
     ga.add_argument("--saida", default="relatorios")
     ga.add_argument("--acoes", type=int, default=30, help="quantas ações (as mais negociadas)")

@@ -313,3 +313,27 @@ anterior tinha visto**, tudo o que parecia melhorar o gap forte em 2019–2026.
 - **Resumo honesto dos 21 anos**: sinal forte 669 vezes, 53 % (60 % com alvo), média de R$ 14–16 por contrato — não
   distinguível de zero. Os ✅ de longo prazo são "abriu fora da faixa de ontem" e "sinal forte + fora da faixa a favor da
   tendência" (R$ 19–21 por operação). Os ~80 % recentes são de uma fase do mercado: tamanho reduzido.
+
+## Fluxo de agressão (times & trades do MetaTrader)
+
+Cada negócio da B3 tem um lado agressor: quem aceitou o preço da oferta (compra agressora) ou da demanda (venda agressora).
+O saldo entre os dois mostra quem está empurrando o preço.
+
+- **Estudo** (`estudo_fluxo.bat` = `python -m b3_ai --fonte mt5 fluxo --dias 150`): baixa do MetaTrader os negócios de cada
+  pregão no vencimento mais negociado do dia (WINZ26, WING27...) e guarda um resumo a cada 5 min em `dados/fluxo/` (compras e
+  vendas agressoras, lotes de 50+ contratos, preço). Depois testa, com custo:
+  - a favor ou contra o saldo acumulado desde a abertura (olhando às 9h15, 9h30, 10h, 10h30, 11h e 12h), até o fechamento;
+  - absorção (preço para um lado, agressão para o outro);
+  - saldo dos lotes grandes;
+  - saldo dos últimos 15 min → próximos 30 min;
+  - gap forte com o fluxo até 9h30 a favor ou contra a devolução.
+  Para cada variação, o limiar é escolhido na 1ª metade dos dias e conferido na 2ª. Como são dezenas de variações, o critério é
+  duro: forte já na 1ª metade (t ≥ 1,5) e de novo na 2ª (t ≥ 2, acerto ≥ 55 %, pelo menos 20 operações). Em dados simulados sem
+  efeito nenhum, esse critério não aprovou nada em 20 de 20 tentativas; com efeito moderado, aprovou em 16 de 20.
+- Se o MetaTrader não informar o lado agressor, o lado é estimado pela regra de tick (no preço da oferta ou acima do último =
+  compra), o que é menos preciso — o relatório avisa.
+- O MetaTrader guarda só alguns meses de negócios. Os dias baixados ficam em `dados/fluxo/`, então rodar o estudo uma vez por mês
+  faz o histórico crescer.
+- **No painel** (com o MetaTrader): compradores × vendedores agressivos de hoje, saldo dos últimos 15 min, lotes grandes e o
+  saldo de cada meia hora. Sem regra aprovada, fica como contexto (SEM SINAL). Com regra aprovada, o sinal aparece no quadro
+  Agora, marcado EM OBSERVAÇÃO, e é gravado e conferido no fechamento (horizonte "Fluxo de agressão" na conferência ao vivo).
