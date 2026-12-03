@@ -1142,6 +1142,26 @@ class FluxoTest(unittest.TestCase):
         self.assertEqual(b["compras"], 3 * 92)
         self.assertAlmostEqual(b["saldo_pct"], 0.5)
 
+    def test_busca_o_comeco_que_faltou(self):
+        from datetime import datetime, timezone
+        from b3_ai import fluxo
+
+        class Late(FakeMT5Ticks):            # 1ª leitura: o terminal só tem os negócios a partir das 10h
+            first = True
+
+            def copy_ticks_range(self, sym, a, b, how):
+                from datetime import timedelta
+                if self.first:
+                    self.first = False
+                    a = max(a, a.replace(hour=10, minute=0))
+                return super().copy_ticks_range(sym, a, b, how)
+        lv, mt = fluxo.LiveFlow(), Late()
+        t = datetime(2026, 12, 2, 14, 0, tzinfo=timezone.utc).timestamp()      # 11h de Brasília
+        a = lv.update(mt, "WINZ26", t)
+        self.assertEqual(a["primeiro_minuto"], 540)                              # o trecho das 9h foi buscado de novo
+        self.assertEqual(a["compras"], 3 * 122)
+        self.assertEqual(a["preco_abertura"], 170000)
+
     def test_estudo_sem_efeito_nao_aprova(self):
         import random
         from b3_ai import fluxo

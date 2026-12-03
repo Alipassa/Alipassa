@@ -697,6 +697,7 @@ function renderFxChart(){
       <path d="${pline}" fill="none" stroke="var(--accent)" stroke-width="1.6"/>${pxl}
     </svg>
     <div class="lg"><span><i style="background:var(--${up?"up":"down"})"></i>saldo acumulado (compra − venda agressora): <b class="${cls(last[1])}">${sg(last[1])}</b> contratos</span><span><i style="background:var(--accent)"></i>preço do mini (escala à direita)</span><span><i style="background:var(--muted);opacity:.5"></i>barras: saldo de cada 5 min</span></div>
+    ${X.primeiro_minuto>545?`<p class="small" style="margin:4px 0 0;color:var(--warn)">⚠ O MetaTrader ainda não entregou os negócios antes das ${Math.floor(X.primeiro_minuto/60)}h${String(X.primeiro_minuto%60).padStart(2,"0")}: o saldo começa dali. O painel tenta buscar esse trecho de novo a cada 2 min.</p>`:""}
     <p class="small faint" style="margin:4px 0 0">Preço subindo com o saldo caindo (ou o contrário) = divergência: alguém está absorvendo a agressão. É leitura de contexto; só vira sinal se o estudo_fluxo aprovar uma regra.</p>`}
 function renderFx(){
   const X=S.ativos.WIN&&S.ativos.WIN.fluxo;if(!X)return'<span class="muted">—</span>';

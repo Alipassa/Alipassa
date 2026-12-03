@@ -101,14 +101,18 @@ class Agg:
                 continue
             k = mod - mod % 5
             v = float(vols[i])
+            t = int(times_s[i])
             b = B.get(k)
             if b is None:
-                b = B[k] = {"m": k, "o": p, "h": p, "l": p, "c": p, "vb": 0.0, "vs": 0.0, "bb": 0.0, "bs": 0.0, "n": 0}
+                b = B[k] = {"m": k, "o": p, "h": p, "l": p, "c": p, "vb": 0.0, "vs": 0.0, "bb": 0.0, "bs": 0.0, "n": 0, "_a": t, "_z": t}
             if p > b["h"]:
                 b["h"] = p
             if p < b["l"]:
                 b["l"] = p
-            b["c"] = p
+            if t < b["_a"]:                  # negócio mais antigo chegando depois (busca do trecho que faltava)
+                b["o"], b["_a"] = p, t
+            if t >= b["_z"]:
+                b["c"], b["_z"] = p, t
             b["n"] += 1
             if sd > 0:
                 b["vb"] += v
@@ -120,7 +124,7 @@ class Agg:
                     b["bs"] += v
 
     def result(self) -> dict:
-        return {"buckets": [dict(self.B[k]) for k in sorted(self.B)],
+        return {"buckets": [{x: y for x, y in self.B[k].items() if x[0] != "_"} for k in sorted(self.B)],
                 "lado": None if self.by_flag is None else "B3" if self.by_flag else "regra de tick"}
 
 
@@ -417,6 +421,8 @@ class LiveFlow:
         self.day = ""
         self.sym = ""
         self.last_msc = 0
+        self.first_msc = 0
+        self.backfill_ts = 0.0
         self.agg = Agg()
 
     def update(self, mt5: Any, sym: str, now_utc: float, offset_h: float = -3.0) -> Optional[dict]:
@@ -424,7 +430,7 @@ class LiveFlow:
         brt_now = now_utc - 3 * 3600
         day = datetime.fromtimestamp(brt_now, tz=timezone.utc).strftime("%Y-%m-%d")
         if day != self.day or sym != self.sym:
-            self.day, self.sym, self.last_msc, self.agg = day, sym, 0, Agg(int(-srv))
+            self.day, self.sym, self.last_msc, self.first_msc, self.backfill_ts, self.agg = day, sym, 0, 0, 0.0, Agg(int(-srv))
         if self.last_msc:
             start = datetime.fromtimestamp(self.last_msc / 1000, tz=timezone.utc)
         else:
@@ -437,7 +443,28 @@ class LiveFlow:
                 sub = [[col[i] for i in keep] if col is not None else None for col in c[:6]]
                 self.agg.add(*sub)
                 self.last_msc = max(c[6]) + 1
+                self.first_msc = min(self.first_msc or c[6][keep[0]], min(c[6][i] for i in keep))
+        self._backfill(mt5, sym, day, srv, brt_now)
         return self.summary(brt_now)
+
+    def _backfill(self, mt5: Any, sym: str, day: str, srv: float, brt_now: float) -> None:
+        """Se o terminal ainda não tinha baixado o começo do pregão na 1ª leitura, pede de novo o trecho que falta (a cada 2 min)."""
+        if not self.first_msc:
+            return
+        first_m = int(((self.first_msc // 1000 - srv) % 86400) // 60)
+        now_m = int((brt_now % 86400) // 60)
+        if first_m <= ABRE + 3 or now_m < ABRE + 5 or brt_now - self.backfill_ts < 120:
+            return
+        self.backfill_ts = brt_now
+        start = datetime.fromisoformat(day).replace(tzinfo=timezone.utc) + timedelta(hours=8, minutes=50, seconds=srv)
+        old = mt5.copy_ticks_range(sym, start, datetime.fromtimestamp(self.first_msc / 1000, tz=timezone.utc), mt5.COPY_TICKS_TRADE)
+        c = _columns(old)
+        if not c:
+            return
+        keep = [i for i, ms in enumerate(c[6]) if ms < self.first_msc]
+        if keep:
+            self.agg.add(*[[col[i] for i in keep] if col is not None else None for col in c[:6]])
+            self.first_msc = min(c[6][i] for i in keep)
 
     def summary(self, brt_now: float) -> Optional[dict]:
         ag = self.agg.result()
@@ -454,4 +481,4 @@ class LiveFlow:
                 "saldo": dl, "saldo_pct": dl / vol if vol else 0.0, "grandes": big, "grandes_pct": big / vol if vol else 0.0,
                 "saldo_15": l15, "saldo_15_pct": l15 / v15 if v15 else 0.0, "negocios": sum(b["n"] for b in bk),
                 "meia_hora": [[m, round(v)] for m, v in sorted(half.items())], "minuto": now_m, "buckets": bk,
-                "preco_abertura": bk[0]["o"], "ultimo": bk[-1]["c"]}
+                "preco_abertura": bk[0]["o"], "ultimo": bk[-1]["c"], "primeiro_minuto": bk[0]["m"]}
