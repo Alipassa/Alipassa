@@ -106,8 +106,8 @@ t < 1, **não há evidência de lucro**. O drawdown (R$ 1.638) é mais de 3× o 
 | --- | --- | --- |
 | `InpModo` | `REAL` | sem isso, nenhuma ordem vai para a conta real |
 | `InpConfirmacaoReal` | `EU ACEITO O RISCO` (exato) | vem vazio; qualquer outro texto impede o EA de iniciar |
-| `InpLotes` ≤ `InpLotesMaxReal` | padrão: lote 2, máximo 2 (v1.34) | lote acima da trava impede o EA de iniciar |
-| `InpPerdaMaxDiaBRL` | > 0 (padrão R$ 200 desde a v1.35, com lote padrão 2) | perda realizada no dia ≥ limite → nenhuma entrada nova até o dia seguinte |
+| `InpLotes` ≤ `InpLotesMaxReal` | padrão: lote 1, máximo 2 (v1.36) | lote acima da trava impede o EA de iniciar |
+| `InpPerdaMaxDiaBRL` | > 0 (padrão R$ 100 desde a v1.36) | perda realizada no dia ≥ limite → nenhuma entrada nova até o dia seguinte |
 
 A trava em R$ age **antes** de cada entrada: a operação só abre se o stop dela couber no que sobra do limite do dia
 (perda realizada + stop da nova ≤ limite). Também valem todas as outras travas: stop e alvo na ordem, 4
@@ -133,13 +133,13 @@ zero (|t| < 1).
 
 O Strategy Tester executa **exatamente o mesmo código** do modo REAL, mas com dinheiro simulado:
 1. Strategy Tester → `B3AI_SCALPER_VWAP`, `WIN$N`, M5, **"Cada tick baseado em ticks reais"**, 12 meses ou mais.
-2. Parâmetros: `InpModo = REAL`, `InpConfirmacaoReal = EU ACEITO O RISCO`, `InpLotes = 2`,
-   `InpPerdaMaxDiaBRL = 200`.
+2. Parâmetros: `InpModo = REAL`, `InpConfirmacaoReal = EU ACEITO O RISCO`, `InpLotes = 1`,
+   `InpPerdaMaxDiaBRL = 100`.
 3. Confira no Diário do testador:
    - nenhuma ordem depois das 16:30 e nenhuma posição depois das 16:55;
    - no máximo 4 operações por dia;
    - mensagens "sinal ignorado - stop ... ultrapassa o limite" em dias de ATR alto;
-   - nenhum dia com perda muito acima de R$ 200 (gaps e custos podem passar alguns reais).
+   - nenhum dia com perda muito acima de R$ 100 (gaps e custos podem passar alguns reais).
 4. Teste também as recusas, que devem impedir o EA de iniciar:
    - `InpConfirmacaoReal` vazio ou com outro texto;
    - `InpLotes = 3` com `InpLotesMaxReal = 2`;
@@ -155,7 +155,10 @@ limite. Backtest M5 (60 pregões, filtro contra a tendência, custos incluídos)
 | 2 | R$ 100 | 24 | +R$ 203 | R$ 390 | −R$ 105 |
 | 2 | R$ 200 | 86 | +R$ 365 | R$ 1.544 | −R$ 209 |
 
-**v1.35: padrão = 2 contratos com trava de R$ 200 (decisão do usuário).** Resultados com trava de R$ 200:
+**v1.36: padrão = 1 contrato com trava de R$ 100.** Com o filtro contra a tendência, 2 contratos + R$ 200 fazem as
+mesmas operações que 1 contrato + R$ 100, só que com o dobro de lote: dobram o lucro (+R$ 500 contra +R$ 250 somando
+M1+M2+M5), o pior dia e o drawdown. Sem lucro comprovado, ficou o padrão de menor risco. Resultados com trava de R$ 200,
+para referência:
 
 | Dados | 1 lote | 2 lotes |
 | --- | --- | --- |
