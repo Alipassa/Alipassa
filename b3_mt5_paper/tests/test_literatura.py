@@ -107,3 +107,16 @@ class NoiseAreaEA(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TesterConfig(unittest.TestCase):
+    def test_ini_files_run_real_ticks_without_optimization(self):
+        d = ROOT / "mt5_tester"
+        for name, ea, period in (("scalper_vwap.ini", "B3AI_SCALPER_VWAP", "M5"), ("noise_area.ini", "B3AI_NOISE_AREA", "M30")):
+            txt = (d / name).read_text(encoding="ascii")
+            for line in (f"Expert={ea}", f"Period={period}", "Model=4", "Optimization=0", "Symbol=WIN$N",
+                         f"Report=reports\\{ea}", "InpModo=1||"):
+                self.assertIn(line, txt, (name, line))
+        bat = (d / "testar_robos_no_mt5.bat").read_bytes()
+        self.assertIn(b"\r\n", bat)
+        self.assertIn(b"/config:", bat)
