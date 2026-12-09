@@ -121,8 +121,11 @@ def simulate_day(day: list[Bar], strat: Strategy, p: dict, atr_carry: list[float
     last_entry_idx = len(day) - p.get("no_entry_last", 6)
     ctx = {"atr": atr_carry, "vwap": vwap_series(day), "ema_fast": ema_series([b.c for b in day], p.get("ema_f", 9)),
            "ema_slow": ema_series([b.c for b in day], p.get("ema_s", 21))}
+    loss_brl = p.get("daily_loss_brl", 0.0)       # trava do modo REAL (0 = desligada)
+    lots = p.get("lots", 1.0)
     pos = None
     day_r = 0.0
+    day_brl = 0.0
     i = 0
     while i < len(day):
         b = day[i]
@@ -142,12 +145,17 @@ def simulate_day(day: list[Bar], strat: Strategy, p: dict, atr_carry: list[float
                 t = Trade(str(b.t.date()), side, entry, px, risk, why)
                 trades.append(t)
                 day_r += t.gross_pts() / risk
+                day_brl += t.gross_pts() * POINT_VALUE * lots
                 pos = None
-        if pos is None and i + 1 < len(day) and i + 1 < last_entry_idx and len(trades) < max_trades and day_r > daily_stop_r:
+        if pos is None and i + 1 < len(day) and i + 1 < last_entry_idx and len(trades) < max_trades and day_r > daily_stop_r \
+                and not (loss_brl > 0 and day_brl <= -loss_brl):
             sig = strat(day, i, {**p, **ctx})
             if sig:
                 side, stop_pts, tgt_r = sig
                 stop_pts = rnd_tick(stop_pts)
+                if loss_brl > 0 and day_brl - stop_pts * POINT_VALUE * lots < -loss_brl:
+                    i += 1               # o stop desta operação estouraria o limite do dia: não entra
+                    continue
                 entry = day[i + 1].o
                 pos = (side, entry, entry - side * stop_pts, entry + side * rnd_tick(stop_pts * tgt_r), stop_pts, i + 1)
                 i += 1

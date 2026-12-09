@@ -73,6 +73,26 @@ class Engine(unittest.TestCase):
         up = [(1000 + 60 * i, 1000 + 60 * (i + 1), 1000 + 60 * i, 1000 + 60 * (i + 1)) for i in range(20)]
         self.assertEqual(len(bt.run([bars(up)], always, {**P, "max_trades": 3})), 3)
 
+    def test_real_mode_daily_loss_limit_blocks_new_entries(self):
+        def always(day, i, p):
+            return (1, 100, 1.0)
+        down = [(1000 - 120 * i, 1000 - 120 * i, 1000 - 120 * (i + 1), 1000 - 120 * (i + 1)) for i in range(20)]
+        p = {**P, "daily_stop_r": -99, "max_trades": 99}
+        # sem trava: 99 R ignorado, opera até o fim do dia
+        self.assertGreater(len(bt.run([bars(down)], always, p)), 3)
+        # trava R$ 50 = 250 pts: cada stop custa 100 pts (R$ 20) → para depois de R$ 40, pois o próximo daria R$ 60
+        tr = bt.run([bars(down)], always, {**p, "daily_loss_brl": 50, "lots": 1})
+        self.assertEqual(len(tr), 2)
+        self.assertGreaterEqual(sum(t.gross_pts() for t in tr) * bt.POINT_VALUE, -50)
+
+    def test_real_mode_skips_trade_whose_stop_exceeds_limit(self):
+        def wide(day, i, p):
+            return (1, 400, 1.0)       # stop de 400 pts = R$ 80 por contrato
+        day = bars(flat(10))
+        self.assertEqual(bt.run([day], wide, {**P, "daily_loss_brl": 50, "lots": 1}), [])
+        self.assertEqual(len(bt.run([day], wide, {**P, "daily_loss_brl": 100, "lots": 1})), 1)
+        self.assertEqual(bt.run([day], wide, {**P, "daily_loss_brl": 100, "lots": 2}), [])
+
     def test_costs(self):
         t = bt.Trade("d", 1, 1000, 1050, 50, "alvo")
         c = bt.Costs(friction_pts=10, brl_per_contract=0.5)
@@ -122,7 +142,22 @@ class EAParity(unittest.TestCase):
                      "InpMaxTradesDia    = 4", "InpStopDiarioR     = -2.0", "InpBarrasAquec     = 6",
                      "InpVWAPComVolume   = false", "InpTF              = PERIOD_M5"):
             self.assertIn(decl, src)
-        self.assertIn("ACCOUNT_TRADE_MODE_REAL", src)   # trava de conta real presente
+        self.assertIn("ACCOUNT_TRADE_MODE_REAL", src)   # DEMO continua recusando conta real
+
+    def test_real_mode_guards(self):
+        src = (Path(__file__).resolve().parents[1] / "mql5" / "B3AI_SCALPER_VWAP.mq5").read_text(encoding="utf-8")
+        self.assertIn("MODO_REAL  = 2", src)
+        self.assertIn('#define CONFIRMACAO_REAL "EU ACEITO O RISCO"', src)
+        self.assertIn('InpConfirmacaoReal = "";', src)              # vem vazio: REAL não liga sozinho
+        self.assertIn("InpConfirmacaoReal != CONFIRMACAO_REAL", src)
+        self.assertIn("InpLotes > InpLotesMaxReal", src)
+        self.assertIn("g_dayBRL <= -InpPerdaMaxDiaBRL", src)
+        self.assertIn("g_dayBRL - stopPts * ValorPonto() * InpLotes < -InpPerdaMaxDiaBRL", src)  # stop cabe no limite
+        self.assertIn("InpPerdaMaxDiaBRL <= 0", src)
+        # toda ordem passa pelo mesmo portão de modo
+        self.assertNotIn("InpModo == MODO_DEMO && BrokerPositionOpen", src)
+        self.assertEqual(src.count("g_trade.Buy("), 1)
+        self.assertEqual(src.count("g_trade.Sell("), 1)
 
 
 if __name__ == "__main__":

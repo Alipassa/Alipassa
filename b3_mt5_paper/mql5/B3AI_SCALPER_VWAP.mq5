@@ -12,28 +12,36 @@
 //| MODOS                                                            |
 //|  PAPER: simula, não envia ordem nenhuma.                          |
 //|  DEMO : envia ordens SOMENTE em conta demo ou no Strategy Tester. |
-//|         Em conta REAL o EA se recusa a iniciar.                   |
+//|  REAL : envia ordens na conta real. Exige InpConfirmacaoReal =    |
+//|         "EU ACEITO O RISCO", lote <= InpLotesMaxReal e limite de  |
+//|         perda diária em R$ (InpPerdaMaxDiaBRL).                   |
 //|                                                                  |
 //| AVISO: no backtest com o Ibovespa (60 pregões) o resultado líquido|
 //| NÃO foi estatisticamente diferente de zero. Valide no Strategy    |
 //| Tester com ticks reais do WIN antes de qualquer conclusão.        |
 //+------------------------------------------------------------------+
 #property copyright "B3 AI"
-#property version   "1.00"
-#property description "Scalper VWAP para WIN - PAPER/DEMO. Nao opera conta real."
+#property version   "1.10"
+#property description "Scalper VWAP para WIN - PAPER/DEMO/REAL (REAL exige confirmacao)."
 
 #include <Trade\Trade.mqh>
 
 enum ENUM_B3_MODO
   {
    MODO_PAPER = 0,   // PAPER (simulado, sem ordens)
-   MODO_DEMO  = 1    // DEMO (ordens só em conta demo/testador)
+   MODO_DEMO  = 1,   // DEMO (ordens só em conta demo/testador)
+   MODO_REAL  = 2    // REAL (dinheiro de verdade - exige confirmação)
   };
 
 input group "Modo"
 input ENUM_B3_MODO     InpModo            = MODO_PAPER;
 input long             InpMagic           = 20261209;
 input double           InpLotes           = 1.0;
+
+input group "Conta REAL (só vale com InpModo = REAL)"
+input string           InpConfirmacaoReal = "";      // digite exatamente: EU ACEITO O RISCO
+input double           InpLotesMaxReal    = 1.0;     // trava: lote acima disto não inicia
+input double           InpPerdaMaxDiaBRL  = 100.0;   // perda do dia (R$) que desliga as entradas
 
 input group "Sinal"
 input ENUM_TIMEFRAMES  InpTF              = PERIOD_M5;
@@ -78,6 +86,27 @@ double   g_tick      = 5.0;
 
 string GV(const string k) { return "B3SC_" + IntegerToString(InpMagic) + "_" + k; }
 
+#define CONFIRMACAO_REAL "EU ACEITO O RISCO"
+
+string ModoNome()
+  {
+   if(InpModo == MODO_REAL)
+      return "REAL";
+   return InpModo == MODO_DEMO ? "DEMO" : "PAPER";
+  }
+
+bool EnviaOrdens() { return InpModo != MODO_PAPER; }
+
+double g_dayBRL = 0.0;   // resultado realizado do dia, em R$
+
+// R$ por ponto por lote (WIN: 0,20) a partir da especificação do símbolo
+double ValorPonto()
+  {
+   double tv = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE);
+   double ts = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
+   return (tv > 0 && ts > 0) ? tv / ts : 0.20;
+  }
+
 //+------------------------------------------------------------------+
 int MinutesOf(const string hhmm)
   {
@@ -108,6 +137,7 @@ void SaveState()
    GlobalVariableSet(GV("day"), (double)StringToTime(g_day));
    GlobalVariableSet(GV("trades"), g_tradesDia);
    GlobalVariableSet(GV("dayR"), g_dayR);
+   GlobalVariableSet(GV("dayBRL"), g_dayBRL);
    GlobalVariableSet(GV("side"), g_side);
    GlobalVariableSet(GV("entry"), g_entry);
    GlobalVariableSet(GV("stop"), g_stop);
@@ -126,6 +156,7 @@ void LoadState()
    g_day       = saved;
    g_tradesDia = (int)GlobalVariableGet(GV("trades"));
    g_dayR      = GlobalVariableGet(GV("dayR"));
+   g_dayBRL    = GlobalVariableCheck(GV("dayBRL")) ? GlobalVariableGet(GV("dayBRL")) : 0.0;
    g_side      = (int)GlobalVariableGet(GV("side"));
    g_entry     = GlobalVariableGet(GV("entry"));
    g_stop      = GlobalVariableGet(GV("stop"));
@@ -153,7 +184,7 @@ void LogTrade(const double exitPx, const string reason)
    FileWrite(h, TimeToString(g_openTime, TIME_DATE | TIME_MINUTES), TimeToString(TimeCurrent(), TIME_DATE | TIME_MINUTES),
              _Symbol, (g_side > 0 ? "BUY" : "SELL"), DoubleToString(g_entry, _Digits), DoubleToString(exitPx, _Digits),
              DoubleToString(g_riskPts, 0), DoubleToString(pts, 0), DoubleToString(InpLotes, 0), reason,
-             (InpModo == MODO_PAPER ? "PAPER" : "DEMO"));
+             ModoNome());
    FileClose(h);
   }
 
@@ -164,7 +195,8 @@ void RegisterExit(const double exitPx, const string reason)
    LogTrade(exitPx, reason);
    if(g_riskPts > 0)
       g_dayR += (exitPx - g_entry) * g_side / g_riskPts;
-   PrintFormat("B3AI_SCALPER %s: saída %s a %.0f (%+.0f pts)", (InpModo == MODO_PAPER ? "PAPER" : "DEMO"),
+   g_dayBRL += (exitPx - g_entry) * g_side * ValorPonto() * InpLotes;
+   PrintFormat("B3AI_SCALPER %s: saída %s a %.0f (%+.0f pts)", ModoNome(),
                reason, exitPx, (exitPx - g_entry) * g_side);
    g_side = 0;
    SaveState();
@@ -274,7 +306,7 @@ void ClosePosition(const string reason)
   {
    double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID), ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
    double px = g_side > 0 ? bid : ask;
-   if(InpModo == MODO_DEMO && BrokerPositionOpen())
+   if(EnviaOrdens() && BrokerPositionOpen())
      {
       if(!g_trade.PositionClose(_Symbol))
         {
@@ -295,7 +327,7 @@ void ManagePosition(const bool newBar)
    double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID), ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
    double exitSide = g_side > 0 ? bid : ask;   // preço em que a posição sairia agora
 
-   if(InpModo == MODO_DEMO)
+   if(EnviaOrdens())
      {
       if(!BrokerPositionOpen())                  // stop/alvo executados no servidor
         {
@@ -325,6 +357,8 @@ void TryEntry()
   {
    if(g_side != 0 || g_tradesDia >= InpMaxTradesDia || g_dayR <= InpStopDiarioR)
       return;
+   if(InpPerdaMaxDiaBRL > 0 && g_dayBRL <= -InpPerdaMaxDiaBRL)
+      return;                                    // limite de perda em R$ do dia atingido
    int now = MinuteOfDay(TimeCurrent());
    if(now < MinutesOf(InpInicio) || now >= MinutesOf(InpUltimaEntrada))
       return;
@@ -337,11 +371,18 @@ void TryEntry()
    if(side == 0)
       return;
    stopPts = RoundPts(stopPts);
+   // Trava de perda diária vale também para a operação nova: o stop dela precisa caber no que sobra do limite.
+   if(InpPerdaMaxDiaBRL > 0 && g_dayBRL - stopPts * ValorPonto() * InpLotes < -InpPerdaMaxDiaBRL)
+     {
+      PrintFormat("B3AI_SCALPER: sinal ignorado - stop de %.0f pts (R$ %.2f) ultrapassa o limite restante do dia (R$ %.2f).",
+                  stopPts, stopPts * ValorPonto() * InpLotes, InpPerdaMaxDiaBRL + g_dayBRL);
+      return;
+     }
    double tgtPts = RoundPts(stopPts * InpAlvoR);
    double entry = side > 0 ? ask : bid;
    double sl = RoundTick(entry - side * stopPts), tp = RoundTick(entry + side * tgtPts);
 
-   if(InpModo == MODO_DEMO)
+   if(EnviaOrdens())
      {
       bool ok = side > 0 ? g_trade.Buy(InpLotes, _Symbol, 0.0, sl, tp, "B3AI scalper")
                          : g_trade.Sell(InpLotes, _Symbol, 0.0, sl, tp, "B3AI scalper");
@@ -362,7 +403,7 @@ void TryEntry()
    g_tradesDia++;
    SaveState();
    PrintFormat("B3AI_SCALPER %s: %s %.0f stop %.0f alvo %.0f (ATR %.0f, VWAP %.0f)",
-               (InpModo == MODO_PAPER ? "PAPER" : "DEMO"), (side > 0 ? "COMPRA" : "VENDA"), entry, sl, tp, atr, vwap);
+               ModoNome(), (side > 0 ? "COMPRA" : "VENDA"), entry, sl, tp, atr, vwap);
   }
 
 //+------------------------------------------------------------------+
@@ -370,9 +411,33 @@ int OnInit()
   {
    if(InpModo == MODO_DEMO && !IsTesterOrDemo())
      {
-      Alert("B3AI_SCALPER: conta REAL detectada. Esta versão só envia ordens em conta DEMO ou no Strategy Tester.");
+      Alert("B3AI_SCALPER: conta REAL detectada com InpModo = DEMO. Para operar nela use InpModo = REAL.");
       return INIT_PARAMETERS_INCORRECT;
      }
+   if(InpModo == MODO_REAL)
+     {
+      if(InpConfirmacaoReal != CONFIRMACAO_REAL)
+        {
+         Alert("B3AI_SCALPER: modo REAL exige InpConfirmacaoReal = \"" + CONFIRMACAO_REAL + "\".");
+         return INIT_PARAMETERS_INCORRECT;
+        }
+      if(InpLotes > InpLotesMaxReal)
+        {
+         Alert("B3AI_SCALPER: InpLotes acima de InpLotesMaxReal. Nada foi enviado.");
+         return INIT_PARAMETERS_INCORRECT;
+        }
+      if(InpPerdaMaxDiaBRL <= 0)
+        {
+         Alert("B3AI_SCALPER: modo REAL exige InpPerdaMaxDiaBRL > 0.");
+         return INIT_PARAMETERS_INCORRECT;
+        }
+      if(!MQLInfoInteger(MQL_TESTER))
+         Alert(StringFormat("B3AI_SCALPER: MODO REAL ATIVO em %s, %.0f lote(s), perda máx. do dia R$ %.2f. "
+                            "O backtest NÃO mostrou lucro estatisticamente confiável.", _Symbol, InpLotes, InpPerdaMaxDiaBRL));
+     }
+   if(EnviaOrdens() && !MQLInfoInteger(MQL_TESTER) &&
+      (!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) || !MQLInfoInteger(MQL_TRADE_ALLOWED)))
+      Print("B3AI_SCALPER: Algo Trading desligado - nenhuma ordem será aceita até ligar.");
    if(InpAlvoR <= 0 || InpStopATR <= 0 || InpLotes <= 0 || InpATRPeriodo < 1 || MinutesOf(InpInicio) < 0 ||
       MinutesOf(InpUltimaEntrada) < 0 || MinutesOf(InpZeragem) < 0)
      {
@@ -387,7 +452,7 @@ int OnInit()
    g_trade.SetTypeFillingBySymbol(_Symbol);
    g_day = DayKey(TimeCurrent());
    LoadState();
-   if(InpModo == MODO_DEMO && g_side == 0 && BrokerPositionOpen())
+   if(EnviaOrdens() && g_side == 0 && BrokerPositionOpen())
       Print("B3AI_SCALPER: há posição deste EA na corretora sem estado salvo; ela não será gerida automaticamente.");
    return INIT_SUCCEEDED;
   }
@@ -406,6 +471,7 @@ void OnTick()
       g_day = today;
       g_tradesDia = 0;
       g_dayR = 0.0;
+      g_dayBRL = 0.0;
       SaveState();
      }
    datetime bar = iTime(_Symbol, InpTF, 0);
@@ -417,9 +483,9 @@ void OnTick()
    if(newBar)
       TryEntry();
 
-   Comment(StringFormat("B3AI SCALPER VWAP | %s | %s\nOperações hoje %d/%d | R do dia %+.2f (pausa em %.1f)\n%s",
-                        (InpModo == MODO_PAPER ? "PAPER ONLY" : "DEMO"), EnumToString(InpTF),
-                        g_tradesDia, InpMaxTradesDia, g_dayR, InpStopDiarioR,
+   Comment(StringFormat("B3AI SCALPER VWAP | %s | %s\nOperações hoje %d/%d | R do dia %+.2f (pausa em %.1f) | R$ %+.2f\n%s",
+                        (InpModo == MODO_PAPER ? "PAPER ONLY" : ModoNome()), EnumToString(InpTF),
+                        g_tradesDia, InpMaxTradesDia, g_dayR, InpStopDiarioR, g_dayBRL,
                         g_side == 0 ? "Sem posição" :
                         StringFormat("%s %.0f | stop %.0f | alvo %.0f", (g_side > 0 ? "COMPRADO" : "VENDIDO"), g_entry, g_stop, g_target)));
   }

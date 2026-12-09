@@ -2,8 +2,8 @@
 
 > **Conclusão honesta primeiro:** nenhum scalper testado mostrou lucro **estatisticamente confiável** depois dos custos.
 > O robô entregue usa a única família que mostrou vantagem antes dos custos (reversão à VWAP). Mesmo ela ficou com
-> resultado líquido **indistinguível de zero** (t < 0,5). Por isso o EA vem em **PAPER** e só envia ordens em conta
-> **DEMO** ou no Strategy Tester. Em conta real ele se recusa a iniciar.
+> resultado líquido **indistinguível de zero** (t < 0,5). O EA vem em **PAPER**. O modo **REAL** existe a pedido do
+> usuário, mas só liga com confirmação digitada, trava de lote e limite de perda diária em R$ (seção 5.1).
 
 ## 1. Arquivos
 
@@ -90,7 +90,8 @@ t < 1, **não há evidência de lucro**. O drawdown (R$ 1.638) é mais de 3× o 
 
 ## 5. Proteções do EA
 
-- **PAPER** por padrão. **DEMO** envia ordens só em conta demo ou no testador, e conta **real** bloqueia a inicialização.
+- **PAPER** por padrão. **DEMO** envia ordens só em conta demo ou no testador, e recusa conta real.
+- **REAL** envia ordens na conta real, com as travas da seção 5.1.
 - Stop e alvo **enviados com a ordem** (ficam no servidor), saída por tempo, zeragem às 16:55 e nenhuma entrada após
   16:30.
 - Máximo de 4 operações/dia, pausa no −2R do dia e filtro de spread (20 pts).
@@ -98,6 +99,60 @@ t < 1, **não há evidência de lucro**. O drawdown (R$ 1.638) é mais de 3× o 
 - CSV em `Common\Files\B3AI_SCALPER_TRADES.csv`, no mesmo formato lido por `analisar_paper_trades.py`.
 - O `verificar_paper_only.py` **reprova** este EA de propósito, porque ele contém `CTrade` para o modo DEMO. O
   verificador continua valendo para o `B3AI_PAPER_EXECUTOR`.
+
+### 5.1 Modo REAL
+
+| Parâmetro | Obrigatório | Efeito |
+| --- | --- | --- |
+| `InpModo` | `REAL` | sem isso, nenhuma ordem vai para a conta real |
+| `InpConfirmacaoReal` | `EU ACEITO O RISCO` (exato) | vem vazio; qualquer outro texto impede o EA de iniciar |
+| `InpLotes` ≤ `InpLotesMaxReal` | padrão 1 ≤ 1 | lote acima da trava impede o EA de iniciar |
+| `InpPerdaMaxDiaBRL` | > 0 (padrão R$ 100) | perda realizada no dia ≥ limite → nenhuma entrada nova até o dia seguinte |
+
+A trava em R$ age **antes** de cada entrada: a operação só abre se o stop dela couber no que sobra do limite do dia
+(perda realizada + stop da nova ≤ limite). Também valem todas as outras travas: stop e alvo na ordem, 4
+operações/dia, pausa em −2R, zeragem às 16:55 e filtro de spread. O limite conta só os pontos. Corretagem e
+emolumentos ficam de fora, e um gap que passa do stop pode ultrapassar o limite em alguns reais.
+
+#### Teste do modo REAL no backtest (1 contrato, custo 12,5 pts/op)
+
+A primeira versão da trava só bloqueava entradas **depois** de atingido o limite. O teste mostrou que uma única
+operação com stop largo (dia de ATR alto) perdia mais que o limite inteiro. Isso foi corrigido.
+
+| Dados | Sem trava: pior dia | Trava R$ 100 (1ª versão) | **Trava R$ 100 (corrigida)** | Resultado com trava corrigida |
+| --- | --- | --- | --- | --- |
+| M1 (19 pregões) | −R$ 120 | −R$ 120 (falhou) | **−R$ 88** | 66 op · R$ −39 · t −0,13 |
+| M2 (30 pregões) | −R$ 173 | −R$ 273 (falhou) | **−R$ 102** (gap) | 102 op · R$ −257 · t −0,52 |
+| M5 (60 pregões) | −R$ 333 | −R$ 186 (falhou) | **−R$ 99** | 106 op · R$ +367 · DD R$ 638 · t +0,60 |
+
+Valores em pontos brutos × R$ 0,20. Com custos, o pior dia fica cerca de R$ 10 pior. A trava cumpre o papel de
+limitar a perda do dia, mas **não torna a estratégia lucrativa**: com ela o resultado segue estatisticamente igual a
+zero (|t| < 1).
+
+#### Teste do modo REAL no MT5 sem arriscar dinheiro (obrigatório antes da conta real)
+
+O Strategy Tester executa **exatamente o mesmo código** do modo REAL, mas com dinheiro simulado:
+1. Strategy Tester → `B3AI_SCALPER_VWAP`, `WIN$N`, M5, **"Cada tick baseado em ticks reais"**, 12 meses ou mais.
+2. Parâmetros: `InpModo = REAL`, `InpConfirmacaoReal = EU ACEITO O RISCO`, `InpLotes = 1`,
+   `InpPerdaMaxDiaBRL = 100`.
+3. Confira no Diário do testador:
+   - nenhuma ordem depois das 16:30 e nenhuma posição depois das 16:55;
+   - no máximo 4 operações por dia;
+   - mensagens "sinal ignorado - stop ... ultrapassa o limite" em dias de ATR alto;
+   - nenhum dia com perda acima de cerca de R$ 110 por contrato.
+4. Teste também as recusas, que devem impedir o EA de iniciar:
+   - `InpConfirmacaoReal` vazio ou com outro texto;
+   - `InpLotes = 2` com `InpLotesMaxReal = 1`;
+   - `InpPerdaMaxDiaBRL = 0`.
+5. Só depois disso, se o resultado do item 1 passar no critério da seção 4, ligue numa conta real com 1 contrato.
+
+Recomendações antes de ligar:
+1. Faça antes o teste da seção 4 (Strategy Tester com ticks reais do WIN). **O backtest aqui não mostrou lucro.**
+2. Comece com **1 contrato** e um `InpPerdaMaxDiaBRL` que você aceite perder **todo dia** por semanas seguidas.
+3. Use um `InpMagic` exclusivo e não opere manualmente o mesmo símbolo na mesma conta. A B3 é *netting*: uma ordem
+   manual se mistura com a posição do robô.
+4. Acompanhe o CSV com `analisar_paper_trades.py` toda semana. Se a expectativa líquida ficar negativa por 30 ou
+   mais operações, desligue.
 
 ## 6. Reproduzir
 
