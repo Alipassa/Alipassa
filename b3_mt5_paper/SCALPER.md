@@ -106,7 +106,7 @@ t < 1, **não há evidência de lucro**. O drawdown (R$ 1.638) é mais de 3× o 
 | --- | --- | --- |
 | `InpModo` | `REAL` | sem isso, nenhuma ordem vai para a conta real |
 | `InpConfirmacaoReal` | `EU ACEITO O RISCO` (exato) | vem vazio; qualquer outro texto impede o EA de iniciar |
-| `InpLotes` ≤ `InpLotesMaxReal` | padrão 1 ≤ 1 | lote acima da trava impede o EA de iniciar |
+| `InpLotes` ≤ `InpLotesMaxReal` | padrão: lote 1, máximo 2 (v1.31) | lote acima da trava impede o EA de iniciar |
 | `InpPerdaMaxDiaBRL` | > 0 (padrão R$ 100) | perda realizada no dia ≥ limite → nenhuma entrada nova até o dia seguinte |
 
 A trava em R$ age **antes** de cada entrada: a operação só abre se o stop dela couber no que sobra do limite do dia
@@ -145,6 +145,18 @@ O Strategy Tester executa **exatamente o mesmo código** do modo REAL, mas com d
    - `InpLotes = 2` com `InpLotesMaxReal = 1`;
    - `InpPerdaMaxDiaBRL = 0`.
 5. Só depois disso, se o resultado do item 1 passar no critério da seção 4, ligue numa conta real com 1 contrato.
+
+**Lote e trava andam juntos.** O stop em R$ é proporcional ao lote, e a trava só deixa entrar se o stop couber no
+limite. Backtest M5 (60 pregões, filtro contra a tendência, custos incluídos):
+
+| Lote | Trava | Operações | Resultado | Drawdown | Pior dia |
+| --- | --- | --- | --- | --- | --- |
+| 1 | R$ 100 | 86 | +R$ 183 | R$ 772 | −R$ 104 |
+| 2 | R$ 100 | 24 | +R$ 203 | R$ 390 | −R$ 105 |
+| 2 | R$ 200 | 86 | +R$ 365 | R$ 1.544 | −R$ 209 |
+
+Com 2 contratos e trava de R$ 100, a maioria dos sinais é ignorada (o stop de 2 lotes não cabe). Para operar todos
+os sinais com 2 contratos, a trava precisa ser de cerca de R$ 200, e aí o risco também dobra.
 
 Recomendações antes de ligar:
 1. Faça antes o teste da seção 4 (Strategy Tester com ticks reais do WIN). **O backtest aqui não mostrou lucro.**

@@ -212,6 +212,8 @@ class EAParity(unittest.TestCase):
         self.assertIn('InpConfirmacaoReal = "";', src)              # vem vazio: REAL não liga sozinho
         self.assertIn("InpConfirmacaoReal != CONFIRMACAO_REAL", src)
         self.assertIn("InpLotes > InpLotesMaxReal", src)
+        self.assertIn("InpLotesMaxReal    = 2.0", src)                # lote máximo no REAL: 2 contratos
+        self.assertIn("InpLotes           = 1.0", src)                # padrão continua 1
         self.assertIn("g_dayBRL <= -InpPerdaMaxDiaBRL", src)
         self.assertIn("g_dayBRL - stopPts * ValorPonto() * InpLotes < -InpPerdaMaxDiaBRL", src)  # stop cabe no limite
         self.assertIn("InpPerdaMaxDiaBRL <= 0", src)
