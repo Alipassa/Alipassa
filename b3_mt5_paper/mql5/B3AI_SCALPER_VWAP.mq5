@@ -21,7 +21,7 @@
 //| Tester com ticks reais do WIN antes de qualquer conclusão.        |
 //+------------------------------------------------------------------+
 #property copyright "B3 AI"
-#property version   "1.34"
+#property version   "1.35"
 #property description "Scalper VWAP para WIN - PAPER/DEMO/REAL (REAL exige confirmacao)."
 
 #include <Trade\Trade.mqh>
@@ -48,7 +48,7 @@ input double           InpLotes           = 2.0;
 input group "Conta REAL (só vale com InpModo = REAL)"
 input string           InpConfirmacaoReal = "";      // digite exatamente: EU ACEITO O RISCO
 input double           InpLotesMaxReal    = 2.0;     // trava: lote acima disto não inicia
-input double           InpPerdaMaxDiaBRL  = 100.0;   // perda do dia (R$) que desliga as entradas
+input double           InpPerdaMaxDiaBRL  = 200.0;   // perda do dia (R$) que desliga as entradas
 
 input group "Sinal"
 input ENUM_TIMEFRAMES  InpTF              = PERIOD_M5;
