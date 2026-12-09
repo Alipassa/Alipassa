@@ -21,7 +21,7 @@
 //| Tester com ticks reais do WIN antes de qualquer conclusão.        |
 //+------------------------------------------------------------------+
 #property copyright "B3 AI"
-#property version   "1.10"
+#property version   "1.20"
 #property description "Scalper VWAP para WIN - PAPER/DEMO/REAL (REAL exige confirmacao)."
 
 #include <Trade\Trade.mqh>
@@ -31,6 +31,13 @@ enum ENUM_B3_MODO
    MODO_PAPER = 0,   // PAPER (simulado, sem ordens)
    MODO_DEMO  = 1,   // DEMO (ordens só em conta demo/testador)
    MODO_REAL  = 2    // REAL (dinheiro de verdade - exige confirmação)
+  };
+
+enum ENUM_B3_FILTRO_DIA
+  {
+   FILTRO_NENHUM  = 0,  // nenhum (configuração testada)
+   FILTRO_A_FAVOR = 1,  // só a favor da direção do dia (REJEITADO no backtest)
+   FILTRO_CONTRA  = 2   // só contra a direção do dia (experimental)
   };
 
 input group "Modo"
@@ -49,11 +56,13 @@ input double           InpDevATR          = 2.5;   // afastamento mínimo da VWA
 input int              InpATRPeriodo      = 14;
 input int              InpBarrasAquec     = 6;     // barras da sessão antes do 1º sinal
 input bool             InpVWAPComVolume   = false; // false = TWAP (igual ao backtest)
+input ENUM_B3_FILTRO_DIA InpFiltroDia     = FILTRO_NENHUM; // experimental: teste no Strategy Tester antes
 
 input group "Saída"
 input double           InpStopATR         = 1.5;
 input double           InpStopMinPts      = 50;
 input double           InpAlvoR           = 1.0;
+input bool             InpAlvoNaVWAP      = false; // experimental: alvo = VWAP no sinal (ignora InpAlvoR)
 input int              InpSaidaBarras     = 6;
 
 input group "Risco"
@@ -266,11 +275,16 @@ int ComputeSignal(double &stopPts, double &atrOut, double &vwapOut)
    vwapOut = vwap;
    stopPts = MathMax(InpStopATR * atr, InpStopMinPts);
    double c = r[last].close, pc = r[last - 1].close;
+   int side = 0;
    if(c > vwap + InpDevATR * atr && c < pc)
-      return -1;
-   if(c < vwap - InpDevATR * atr && c > pc)
-      return 1;
-   return 0;
+      side = -1;
+   else if(c < vwap - InpDevATR * atr && c > pc)
+      side = 1;
+   if(side == 0 || InpFiltroDia == FILTRO_NENHUM)
+      return side;
+   double move = c - r[first].open;               // direção do dia desde a abertura da sessão
+   int want = (InpFiltroDia == FILTRO_A_FAVOR) ? 1 : -1;
+   return (side * move * want > 0) ? side : 0;
   }
 
 //+------------------------------------------------------------------+
@@ -381,6 +395,12 @@ void TryEntry()
    double tgtPts = RoundPts(stopPts * InpAlvoR);
    double entry = side > 0 ? ask : bid;
    double sl = RoundTick(entry - side * stopPts), tp = RoundTick(entry + side * tgtPts);
+   if(InpAlvoNaVWAP)
+     {
+      tp = RoundTick(vwap);
+      if((tp - entry) * side < g_tick)
+         return;                                 // já está na VWAP: não há o que capturar
+     }
 
    if(EnviaOrdens())
      {

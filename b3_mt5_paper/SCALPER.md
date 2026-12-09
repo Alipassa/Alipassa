@@ -154,6 +154,56 @@ Recomendações antes de ligar:
 4. Acompanhe o CSV com `analisar_paper_trades.py` toda semana. Se a expectativa líquida ficar negativa por 30 ou
    mais operações, desligue.
 
+## 7. Tentativa de melhorar a lucratividade (dez/2026)
+
+**Método.** Antes de ver qualquer número, foram declaradas hipóteses com justificativa de mercado e um critério de
+aceite: a variante precisa superar a atual **no treino e no teste de cada timeframe e em cada terço do M5**. Uma média
+melhor não basta, porque com 60 pregões uma média melhor aparece por acaso.
+
+O custo passou a ser cobrado **por lado**: meio atrito (5 pts) para cada lado executado a mercado, zero para o alvo
+(TP é ordem limitada no servidor) e para a entrada limitada. Isso é só uma contabilidade mais fiel ao EA e não
+muda a estratégia.
+
+`python b3_mt5_paper/scalper/research.py --variantes`
+
+| Variante | Hipótese | Células melhores | M5 total (R$/contrato) | Decisão |
+| --- | --- | --- | --- | --- |
+| atual | — | — | +529 · DD 1.630 · t 0,52 | — |
+| alvo_vwap | a tese é voltar à VWAP, então o alvo deve ser a VWAP | 6/9 | +544 · DD 1.740 · t 0,46 | rejeitada |
+| entrada_limitada | não pagar spread na entrada (só preenche se atravessar 1 tick) | 3/9 | +492 · DD 1.552 · t 0,47 | rejeitada |
+| sem_30min | a abertura é direcional | 1/9 | +529 (igual no M5) | rejeitada |
+| a_favor_do_dia | reverter só a favor da tendência do dia | 4/9 | −120 · t −0,31 | rejeitada |
+| contra_o_dia | *controle* da anterior: só contra a direção do dia | 7/9 | +754 · DD 1.189 · t 0,80 | rejeitada |
+
+**Conclusão: nenhuma variante passou.** Em todas, o teste do M5 (a queda forte recente) perde de 57 a 168 pts por
+operação: a reversão à VWAP sofre em mercado direcional. `contra_o_dia` ficou mais perto, mas foi um achado
+**pós-hoc** (era o controle de outra hipótese) e ainda perde no teste do M5. Adotá-la agora seria sobreajuste.
+
+O que mudou no EA (v1.20): as duas variantes mais próximas viraram **opções experimentais, desligadas por padrão**,
+para serem julgadas com o histórico real do WIN:
+- `InpAlvoNaVWAP = false`: alvo na VWAP do sinal.
+- `InpFiltroDia = FILTRO_NENHUM`: `FILTRO_CONTRA` só opera contra a direção do dia; `FILTRO_A_FAVOR` existe para
+  comparação, mas foi rejeitado.
+
+### 7.1 O que pode de fato melhorar o resultado: anos de dados do WIN
+
+O gargalo é o dado: 60 pregões do índice à vista, num único regime de mercado. Com o histórico do WIN no seu MT5:
+
+1. Copie `mql5/B3AI_EXPORTAR_HISTORICO.mq5` para `MQL5\Scripts`, compile e arraste-o para um gráfico **WIN$N**.
+   Use M5 e a data inicial de 2023 ou anterior. Ele não envia ordens; um teste automático confere isso.
+   Se vier pouco dado: *Ferramentas → Opções → Gráficos → Máx. barras* = ilimitado, e role o gráfico para trás.
+2. O arquivo sai em `%APPDATA%\MetaQuotes\Terminal\Common\Files\WINN_M5.csv`. Rode:
+   ```bash
+   python b3_mt5_paper/scalper/research.py --ea        --dados WINN_M5.csv --inicio 10:00 --fim 17:00
+   python b3_mt5_paper/scalper/research.py --variantes --dados WINN_M5.csv --inicio 10:00 --fim 17:00
+   python b3_mt5_paper/scalper/research.py             --dados WINN_M5.csv --inicio 10:00 --fim 17:00
+   ```
+   `--inicio/--fim` alinham a janela com o padrão do EA (a VWAP ancora às 10:00). Use o custo da sua corretora em
+   `--friction/--brl`.
+3. Uma variante só deve ser ligada no EA se passar no critério acima **nos anos de WIN** e, depois, no Strategy
+   Tester com ticks reais. Se nada passar, a resposta honesta é que este scalper não tem vantagem e **não deve operar
+   em conta real**.
+
 ## 6. Reproduzir
 
 ```bash
@@ -161,4 +211,5 @@ python -m unittest discover -s b3_mt5_paper/tests -v
 python b3_mt5_paper/scalper/research.py                 # walk-forward de 5 famílias × 3 timeframes
 python b3_mt5_paper/scalper/research.py --friction 5    # sensibilidade a custo
 python b3_mt5_paper/scalper/research.py --ea            # configuração do EA
+python b3_mt5_paper/scalper/research.py --variantes     # tentativas de melhoria × critério de aceite (§7)
 ```

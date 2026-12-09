@@ -101,6 +101,67 @@ class Engine(unittest.TestCase):
         self.assertAlmostEqual(st.total_brl, 37.5 * 0.2)
 
 
+class Variants(unittest.TestCase):
+    def test_sided_costs(self):
+        c = bt.Costs(friction_pts=10, brl_per_contract=0.5)
+        self.assertAlmostEqual(bt.Trade("d", 1, 0, 50, 50, "alvo", 1).net_pts(c), 50 - 5 - 2.5)   # TP limitado
+        self.assertAlmostEqual(bt.Trade("d", 1, 0, 50, 50, "alvo", 0).net_pts(c), 50 - 2.5)       # + entrada limitada
+        self.assertAlmostEqual(bt.Trade("d", 1, 0, 50, 50, "alvo").net_pts(c), 50 - 10 - 2.5)     # legado: 2 lados
+
+    def test_sided_model_charges_stop_but_not_target(self):
+        day = bars(flat(3) + [(1000, 1060, 1000, 1055)] + flat(6, 1055))
+        tr = bt.run([day], fire_at(2, stop=50, tgt=1.0), {**P, "cost_model": "sides"})
+        self.assertEqual((tr[0].reason, tr[0].market_sides), ("alvo", 1))
+        day = bars(flat(3) + [(1000, 1000, 940, 945)] + flat(6, 945))
+        tr = bt.run([day], fire_at(2, stop=50), {**P, "cost_model": "sides"})
+        self.assertEqual((tr[0].reason, tr[0].market_sides), ("stop", 2))
+
+    def test_limit_entry_needs_price_through_by_one_tick(self):
+        p = {**P, "entry": "limit", "cost_model": "sides"}
+        touch = bars(flat(3) + [(1005, 1010, 1000, 1005)] + flat(6))       # toca 1000, não atravessa
+        self.assertEqual(bt.run([touch], fire_at(2), p), [])
+        through = bars(flat(3) + [(1005, 1010, 995, 1005)] + flat(6))
+        tr = bt.run([through], fire_at(2), p)
+        self.assertEqual((tr[0].entry, tr[0].market_sides), (1000, 1))     # entrada limitada + saída a mercado
+
+    def test_limit_fill_bar_never_counts_target(self):
+        p = {**P, "entry": "limit", "time_exit": 1}
+        day = bars(flat(3) + [(1005, 1200, 990, 1005)] + flat(6, 1005))    # atravessa e “toca o alvo” na mesma barra
+        tr = bt.run([day], fire_at(2, stop=50, tgt=1.0), p)
+        self.assertNotEqual(tr[0].reason, "alvo")
+
+    def test_vwap_target(self):
+        def sell(day, i, p):
+            return (-1, 100, 1.0) if i == 2 else None
+        day = bars([(1000, 1005, 995, 1000), (1000, 1005, 995, 1000), (1200, 1205, 1195, 1200),
+                    (1200, 1205, 1150, 1160)] + flat(6, 1000))
+        tr = bt.run([day], sell, {**P, "tgt_mode": "vwap"})
+        vw = round(bt.vwap_series(day)[2] / 5) * 5
+        self.assertEqual((tr[0].reason, tr[0].exit), ("alvo", vw))
+
+    def test_trend_filter(self):
+        base = flat(10) + [(1000, 1300, 1000, 1290), (1290, 1295, 1250, 1260)] + flat(4, 1260)
+        day = bars(base)                                     # dia em alta; sinal de VENDA (contra o dia)
+        p = {"dev": 1.0, "stop_atr": 1.0, "tgt_r": 1.0, "atr": bt.atr_series(day), "vwap": bt.vwap_series(day)}
+        self.assertEqual(bt.s_vwap_revert_trend(day, 11, {**p, "trend_filter": "contra"})[0], -1)
+        self.assertIsNone(bt.s_vwap_revert_trend(day, 11, {**p, "trend_filter": "a_favor"}))
+
+    def test_variants_registry(self):
+        self.assertEqual(set(bt.VARIANTS), {"atual", "alvo_vwap", "entrada_limitada", "sem_30min",
+                                            "a_favor_do_dia", "contra_o_dia"})
+
+    def test_load_mt5_export_with_session_filter(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "WINN_M5.csv"
+            f.write_text("time_brt,open,high,low,close,tick_volume,real_volume\r\n"
+                         "2026-12-01 09:55,1,2,0,1,10,5\r\n2026-12-01 10:00,1,2,0,1,10,5\r\n"
+                         "2026-12-01 16:55,1,2,0,1,10,5\r\n2026-12-01 17:00,1,2,0,1,10,5\r\n", encoding="utf-8")
+            self.assertEqual(len(bt.load_csv(f)), 4)
+            got = bt.load_csv(f, "10:00", "17:00")
+            self.assertEqual([b.t.strftime("%H:%M") for b in got], ["10:00", "16:55"])
+
+
 class Indicators(unittest.TestCase):
     def test_atr_and_vwap(self):
         b = bars([(10, 12, 8, 11), (11, 15, 10, 14)])
@@ -158,6 +219,19 @@ class EAParity(unittest.TestCase):
         self.assertNotIn("InpModo == MODO_DEMO && BrokerPositionOpen", src)
         self.assertEqual(src.count("g_trade.Buy("), 1)
         self.assertEqual(src.count("g_trade.Sell("), 1)
+
+    def test_experimental_options_default_off(self):
+        src = (Path(__file__).resolve().parents[1] / "mql5" / "B3AI_SCALPER_VWAP.mq5").read_text(encoding="utf-8")
+        self.assertIn("InpFiltroDia     = FILTRO_NENHUM", src)
+        self.assertIn("InpAlvoNaVWAP      = false", src)
+        self.assertIn("double move = c - r[first].open", src)
+
+    def test_export_script_never_trades(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+        import verificar_paper_only as vpo
+        src = (Path(__file__).resolve().parents[1] / "mql5" / "B3AI_EXPORTAR_HISTORICO.mq5").read_text(encoding="utf-8")
+        findings, _ = vpo.audit(src)
+        self.assertEqual([f.reason for f in findings if "InpPaperOnly" not in f.reason], [])
 
 
 if __name__ == "__main__":

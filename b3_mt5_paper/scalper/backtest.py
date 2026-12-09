@@ -49,20 +49,29 @@ class Trade:
     exit: float
     risk_pts: float
     reason: str
+    market_sides: int = 2   # lados executados a mercado (pagam meio atrito cada); ordem limitada = 0
 
     def gross_pts(self) -> float:
         return (self.exit - self.entry) * self.side
 
     def net_pts(self, costs: Costs) -> float:
-        return self.gross_pts() - costs.pts()
+        return self.gross_pts() - costs.friction_pts / 2 * self.market_sides - costs.brl_per_contract / POINT_VALUE
 
 
-def load_csv(path: str | Path) -> list[Bar]:
+def load_csv(path: str | Path, start: str | None = None, end: str | None = None) -> list[Bar]:
+    """start/end "HH:MM" (opcional) recortam a sessão: com o WIN exportado do MT5 (abre às 9h) use
+    start="10:00", end="17:00" para casar com a janela padrão do EA (VWAP ancorada em InpInicio)."""
+    lo = datetime.strptime(start, "%H:%M").time() if start else None
+    hi = datetime.strptime(end, "%H:%M").time() if end else None
     out = []
-    with open(path, newline="") as fh:
+    with open(path, newline="", encoding="utf-8-sig") as fh:
         for r in csv.DictReader(fh):
-            out.append(Bar(datetime.strptime(r["time_brt"], "%Y-%m-%d %H:%M"),
-                           float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"])))
+            if not (r.get("time_brt") or "").strip():
+                continue                      # linha em branco (p.ex. fim de arquivo do Windows)
+            t = datetime.strptime(r["time_brt"].strip()[:16].replace(".", "-"), "%Y-%m-%d %H:%M")
+            if (lo and t.time() < lo) or (hi and t.time() >= hi):
+                continue
+            out.append(Bar(t, float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"])))
     return out
 
 
@@ -121,6 +130,10 @@ def simulate_day(day: list[Bar], strat: Strategy, p: dict, atr_carry: list[float
     last_entry_idx = len(day) - p.get("no_entry_last", 6)
     ctx = {"atr": atr_carry, "vwap": vwap_series(day), "ema_fast": ema_series([b.c for b in day], p.get("ema_f", 9)),
            "ema_slow": ema_series([b.c for b in day], p.get("ema_s", 21))}
+    sided = p.get("cost_model") == "sides"       # custo por lado: alvo (TP) e entrada limitada não pagam atrito
+    limit_entry = p.get("entry") == "limit"
+    vwap_target = p.get("tgt_mode") == "vwap"
+    skip_min = p.get("skip_min", 0)
     loss_brl = p.get("daily_loss_brl", 0.0)       # trava do modo REAL (0 = desligada)
     lots = p.get("lots", 1.0)
     pos = None
@@ -130,9 +143,11 @@ def simulate_day(day: list[Bar], strat: Strategy, p: dict, atr_carry: list[float
     while i < len(day):
         b = day[i]
         if pos is not None:
-            side, entry, stop, target, risk, opened = pos
+            side, entry, stop, target, risk, opened, entry_mkt = pos
             hit_stop = (b.l <= stop) if side > 0 else (b.h >= stop)
             hit_tgt = (b.h >= target) if side > 0 else (b.l <= target)
+            if limit_entry and i == opened:
+                hit_tgt = False        # na barra do preenchimento a ordem dos eventos é desconhecida: sem alvo
             px, why = None, ""
             if hit_stop:                                   # pior caso primeiro
                 px = stop if (side > 0 and b.o > stop) or (side < 0 and b.o < stop) else b.o
@@ -142,22 +157,42 @@ def simulate_day(day: list[Bar], strat: Strategy, p: dict, atr_carry: list[float
             elif i - opened >= time_exit or i == len(day) - 1:
                 px, why = b.c, "tempo" if i < len(day) - 1 else "fim"
             if px is not None:
-                t = Trade(str(b.t.date()), side, entry, px, risk, why)
+                sides = 2 if not sided else entry_mkt + (0 if why == "alvo" else 1)
+                t = Trade(str(b.t.date()), side, entry, px, risk, why, sides)
                 trades.append(t)
                 day_r += t.gross_pts() / risk
                 day_brl += t.gross_pts() * POINT_VALUE * lots
                 pos = None
         if pos is None and i + 1 < len(day) and i + 1 < last_entry_idx and len(trades) < max_trades and day_r > daily_stop_r \
                 and not (loss_brl > 0 and day_brl <= -loss_brl):
-            sig = strat(day, i, {**p, **ctx})
+            too_early = skip_min and (b.t - day[0].t).total_seconds() < skip_min * 60
+            sig = None if too_early else strat(day, i, {**p, **ctx})
             if sig:
                 side, stop_pts, tgt_r = sig
                 stop_pts = rnd_tick(stop_pts)
                 if loss_brl > 0 and day_brl - stop_pts * POINT_VALUE * lots < -loss_brl:
                     i += 1               # o stop desta operação estouraria o limite do dia: não entra
                     continue
-                entry = day[i + 1].o
-                pos = (side, entry, entry - side * stop_pts, entry + side * rnd_tick(stop_pts * tgt_r), stop_pts, i + 1)
+                nb = day[i + 1]
+                if limit_entry:   # limitada no fechamento do sinal; só conta se o preço ATRAVESSAR 1 tick
+                    entry = round(b.c / TICK) * TICK
+                    filled = (nb.l <= entry - TICK) if side > 0 else (nb.h >= entry + TICK)
+                    if not filled:
+                        i += 1
+                        continue
+                    if (side > 0 and nb.o < entry) or (side < 0 and nb.o > entry):
+                        entry = nb.o          # abriu além do limite: executa na abertura (melhor preço)
+                    entry_mkt = 0
+                else:
+                    entry, entry_mkt = nb.o, 1
+                if vwap_target:
+                    target = round(ctx["vwap"][i] / TICK) * TICK
+                    if (target - entry) * side < TICK:
+                        i += 1
+                        continue
+                else:
+                    target = entry + side * rnd_tick(stop_pts * tgt_r)
+                pos = (side, entry, entry - side * stop_pts, target, stop_pts, i + 1, entry_mkt)
                 i += 1
                 continue      # a barra de entrada ainda é avaliada para stop/alvo
         i += 1
@@ -203,6 +238,28 @@ def s_vwap_revert(day, i, p):
     if b.c < v - p["dev"] * a and b.c > pb.c:
         return (1, stop, p["tgt_r"])
     return None
+
+
+def s_vwap_revert_trend(day, i, p):
+    """Reversão à VWAP com filtro pela direção do dia (fechamento atual × abertura do dia).
+    p["trend_filter"] = "a_favor" (só opera na direção do dia) ou "contra" (só contra)."""
+    sig = s_vwap_revert(day, i, p)
+    if not sig:
+        return None
+    move = day[i].c - day[0].o
+    want = 1 if p.get("trend_filter") == "a_favor" else -1
+    return sig if sig[0] * move * want > 0 else None
+
+
+# Variantes pré-declaradas (hipóteses fixadas ANTES de ver o resultado; ver SCALPER.md §7)
+VARIANTS: dict[str, tuple[Strategy, dict]] = {
+    "atual":             (s_vwap_revert, {"cost_model": "sides"}),
+    "alvo_vwap":         (s_vwap_revert, {"cost_model": "sides", "tgt_mode": "vwap"}),
+    "entrada_limitada":  (s_vwap_revert, {"cost_model": "sides", "entry": "limit"}),
+    "sem_30min":         (s_vwap_revert, {"cost_model": "sides", "skip_min": 30}),
+    "a_favor_do_dia":    (s_vwap_revert_trend, {"cost_model": "sides", "trend_filter": "a_favor"}),
+    "contra_o_dia":      (s_vwap_revert_trend, {"cost_model": "sides", "trend_filter": "contra"}),   # achado pós-hoc
+}
 
 
 def s_ema_pullback(day, i, p):
