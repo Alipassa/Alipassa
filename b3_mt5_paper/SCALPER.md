@@ -107,7 +107,7 @@ t < 1, **não há evidência de lucro**. O drawdown (R$ 1.638) é mais de 3× o 
 | `InpModo` | `REAL` | sem isso, nenhuma ordem vai para a conta real |
 | `InpConfirmacaoReal` | `EU ACEITO O RISCO` (exato) | vem vazio; qualquer outro texto impede o EA de iniciar |
 | `InpLotes` ≤ `InpLotesMaxReal` | padrão: lote 1, máximo 2 (v1.31) | lote acima da trava impede o EA de iniciar |
-| `InpPerdaMaxDiaBRL` | > 0 (padrão R$ 100) | perda realizada no dia ≥ limite → nenhuma entrada nova até o dia seguinte |
+| `InpPerdaMaxDiaBRL` | > 0 (padrão R$ 200 desde a v1.32) | perda realizada no dia ≥ limite → nenhuma entrada nova até o dia seguinte |
 
 A trava em R$ age **antes** de cada entrada: a operação só abre se o stop dela couber no que sobra do limite do dia
 (perda realizada + stop da nova ≤ limite). Também valem todas as outras travas: stop e alvo na ordem, 4
@@ -134,12 +134,12 @@ zero (|t| < 1).
 O Strategy Tester executa **exatamente o mesmo código** do modo REAL, mas com dinheiro simulado:
 1. Strategy Tester → `B3AI_SCALPER_VWAP`, `WIN$N`, M5, **"Cada tick baseado em ticks reais"**, 12 meses ou mais.
 2. Parâmetros: `InpModo = REAL`, `InpConfirmacaoReal = EU ACEITO O RISCO`, `InpLotes = 1`,
-   `InpPerdaMaxDiaBRL = 100`.
+   `InpPerdaMaxDiaBRL = 200`.
 3. Confira no Diário do testador:
    - nenhuma ordem depois das 16:30 e nenhuma posição depois das 16:55;
    - no máximo 4 operações por dia;
    - mensagens "sinal ignorado - stop ... ultrapassa o limite" em dias de ATR alto;
-   - nenhum dia com perda acima de cerca de R$ 110 por contrato.
+   - nenhum dia com perda muito acima de R$ 200 (gaps e custos podem passar alguns reais).
 4. Teste também as recusas, que devem impedir o EA de iniciar:
    - `InpConfirmacaoReal` vazio ou com outro texto;
    - `InpLotes = 2` com `InpLotesMaxReal = 1`;
@@ -154,6 +154,21 @@ limite. Backtest M5 (60 pregões, filtro contra a tendência, custos incluídos)
 | 1 | R$ 100 | 86 | +R$ 183 | R$ 772 | −R$ 104 |
 | 2 | R$ 100 | 24 | +R$ 203 | R$ 390 | −R$ 105 |
 | 2 | R$ 200 | 86 | +R$ 365 | R$ 1.544 | −R$ 209 |
+
+**v1.32: trava padrão de R$ 200 (decisão do usuário).** Resultados com trava de R$ 200:
+
+| Dados | 1 lote | 2 lotes |
+| --- | --- | --- |
+| M1 (19 pregões) | 69 op · +R$ 175 · DD R$ 136 · pior dia −R$ 129 | 66 op · +R$ 290 · DD R$ 272 · pior dia −R$ 181 |
+| M2 (30 pregões) | 105 op · +R$ 475 · DD R$ 511 · pior dia −R$ 180 | 103 op · −R$ 155 · DD R$ 1.109 · pior dia −R$ 223 |
+| M5 (60 pregões) | 115 op · **−R$ 652** · DD R$ 1.766 · pior dia −R$ 200 | 86 op · +R$ 365 · DD R$ 1.544 · pior dia −R$ 209 |
+
+**Achado importante (não é bug, conferido operação a operação):** no M5, todo o lucro sem trava (+R$ 754) veio de 17
+operações em poucos dias de volatilidade extrema (5, 8 e 26/out), com stop médio de 917 pts (mais de R$ 180 por
+contrato). Somadas, deram +R$ 1.531, e sem elas o resto do período perde. Qualquer trava em R$ bloqueia essas
+operações. A de R$ 200 ainda deixa passar as de stop médio, que perderam. Por isso o resultado oscila de +R$ 754 (sem
+trava) para +R$ 183 (R$ 100) e −R$ 652 (R$ 200): o "lucro" depende de 3 dias raros, o que é sinal de estratégia
+**frágil**.
 
 Com 2 contratos e trava de R$ 100, a maioria dos sinais é ignorada (o stop de 2 lotes não cabe). Para operar todos
 os sinais com 2 contratos, a trava precisa ser de cerca de R$ 200, e aí o risco também dobra.
