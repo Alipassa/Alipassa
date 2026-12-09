@@ -93,6 +93,15 @@ class Engine(unittest.TestCase):
         self.assertEqual(len(bt.run([day], wide, {**P, "daily_loss_brl": 100, "lots": 1})), 1)
         self.assertEqual(bt.run([day], wide, {**P, "daily_loss_brl": 100, "lots": 2}), [])
 
+    def test_breakeven_moves_stop_only_from_next_bar(self):
+        p = {**P, "be_at_r": 0.5}
+        # barra 3 (entrada 1000, stop 950) sobe a 1030 (+0,6R) e cai a 960: na mesma barra o stop ainda é 950
+        day = bars(flat(3) + [(1000, 1030, 960, 1000), (1000, 1005, 990, 995)] + flat(5, 995))
+        tr = bt.run([day], fire_at(2, stop=50, tgt=2.0), p)
+        self.assertEqual((tr[0].reason, tr[0].exit), ("stop", 1000))   # barra 4 toca 1000 = stop no zero a zero
+        tr = bt.run([day], fire_at(2, stop=50, tgt=2.0), P)
+        self.assertNotEqual(tr[0].reason, "stop")                      # sem a regra, segue aberta
+
     def test_costs(self):
         t = bt.Trade("d", 1, 1000, 1050, 50, "alvo")
         c = bt.Costs(friction_pts=10, brl_per_contract=0.5)

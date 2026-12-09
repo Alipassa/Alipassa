@@ -94,7 +94,7 @@ t < 1, **não há evidência de lucro**. O drawdown (R$ 1.638) é mais de 3× o 
 - **REAL** envia ordens na conta real, com as travas da seção 5.1.
 - Stop e alvo **enviados com a ordem** (ficam no servidor), saída por tempo, zeragem às 16:55 e nenhuma entrada após
   16:30.
-- Máximo de 4 operações/dia, pausa no −2R do dia e filtro de spread (20 pts).
+- Máximo de 4 operações/dia, pausa no −2R do dia e filtro de spread (10 pts desde a v1.37).
 - Estado do dia e da posição salvo em variáveis globais: sobrevive a reinício do terminal.
 - CSV em `Common\Files\B3AI_SCALPER_TRADES.csv`, no mesmo formato lido por `analisar_paper_trades.py`.
 - O `verificar_paper_only.py` **reprova** este EA de propósito, porque ele contém `CTrade` para o modo DEMO. O
@@ -230,6 +230,36 @@ alta e só compra abaixo dela em dia de baixa. Para voltar ao comportamento ante
 Ressalvas que continuam valendo: a escolha foi pós-hoc (§7), o teste do M5 segue negativo (−56,7 pts/op) e t < 1 em
 todos os casos. Não há evidência estatística de lucro. Valide com o histórico do WIN (§7.1) e no Strategy Tester
 antes de usar conta real.
+
+### 7.2 Segunda rodada: lucro diário (v1.37)
+
+Base: o padrão v1.36 (filtro contra a tendência, 1 contrato, trava de R$ 100), com lucro médio por pregão de
+**+R$ 7,63 (M1), −R$ 2,58 (M2) e +R$ 3,04 (M5)**. Três hipóteses de gestão de saída foram declaradas antes do teste,
+com o mesmo critério (melhorar o R$/dia nas 9 células):
+
+| Hipótese | Células melhores | R$/dia M1 · M2 · M5 | Decisão |
+| --- | --- | --- | --- |
+| stop no zero a zero ao atingir +0,5R | 4/9 | +12,40 · −2,03 · −1,12 | rejeitada |
+| saída por tempo em 3 barras (em vez de 6) | 1/9 | −2,59 · −11,45 · −11,79 | rejeitada |
+| stop de 1,0 ATR (em vez de 1,5) | 3/9 | −6,60 · +7,03 · −10,81 | rejeitada |
+
+Sensibilidade a custo (configuração atual), em R$/dia (M1 · M2 · M5):
+
+| Custo por operação | R$/dia |
+| --- | --- |
+| 0 (teto teórico) | +14,57 · +4,74 · +6,09 |
+| 5 pts + R$ 0,25 | +11,10 · +1,08 · +4,57 |
+| 10 pts + R$ 0,50 (padrão dos testes) | +7,63 · −2,58 · +3,04 |
+| 15 pts + R$ 0,50 | +5,02 · −5,38 · +1,88 |
+
+Conclusões:
+- Mesmo com custo **zero**, esta estratégia rende de R$ 5 a R$ 15 por dia por contrato nestes dados. Ajustes de saída
+  não mudam isso.
+- Cortar custo é a única alavanca com justificativa independente do backtest. A v1.37 baixou `InpSpreadMaxPts` de
+  20 para **10 pts** (2 ticks): o robô não entra com o livro ralo, quando o slippage é maior. O efeito não pode ser
+  medido com estes dados, porque o índice à vista não tem spread. Confira no Strategy Tester com ticks reais.
+- Na corretora, verifique na nota quanto você paga de corretagem e emolumentos por contrato de WIN. Cada R$ 0,50
+  por operação são cerca de R$ 0,75 por dia nesta frequência.
 
 ### 7.1 O que pode de fato melhorar o resultado: anos de dados do WIN
 

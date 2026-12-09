@@ -21,7 +21,7 @@
 //| Tester com ticks reais do WIN antes de qualquer conclusão.        |
 //+------------------------------------------------------------------+
 #property copyright "B3 AI"
-#property version   "1.36"
+#property version   "1.37"
 #property description "Scalper VWAP para WIN - PAPER/DEMO/REAL (REAL exige confirmacao)."
 
 #include <Trade\Trade.mqh>
@@ -68,7 +68,7 @@ input int              InpSaidaBarras     = 6;
 input group "Risco"
 input int              InpMaxTradesDia    = 4;
 input double           InpStopDiarioR     = -2.0;
-input double           InpSpreadMaxPts    = 20;
+input double           InpSpreadMaxPts    = 10;   // 2 ticks: livro ralo = slippage maior
 
 input group "Horário (servidor)"
 input string           InpInicio          = "10:00";  // âncora da VWAP e início dos sinais

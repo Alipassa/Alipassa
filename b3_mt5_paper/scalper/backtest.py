@@ -134,6 +134,7 @@ def simulate_day(day: list[Bar], strat: Strategy, p: dict, atr_carry: list[float
     limit_entry = p.get("entry") == "limit"
     vwap_target = p.get("tgt_mode") == "vwap"
     skip_min = p.get("skip_min", 0)
+    be_at_r = p.get("be_at_r", 0.0)              # move o stop para a entrada quando o lucro atinge be_at_r × risco
     loss_brl = p.get("daily_loss_brl", 0.0)       # trava do modo REAL (0 = desligada)
     lots = p.get("lots", 1.0)
     pos = None
@@ -156,6 +157,11 @@ def simulate_day(day: list[Bar], strat: Strategy, p: dict, atr_carry: list[float
                 px, why = target, "alvo"
             elif i - opened >= time_exit or i == len(day) - 1:
                 px, why = b.c, "tempo" if i < len(day) - 1 else "fim"
+            if px is None and be_at_r > 0:
+                # avaliado só no FIM da barra: o stop novo vale a partir da próxima (sem olhar ordem intrabarra)
+                fav = (b.h - entry) if side > 0 else (entry - b.l)
+                if fav >= be_at_r * risk and (stop - entry) * side < 0:
+                    pos = (side, entry, entry, target, risk, opened, entry_mkt)
             if px is not None:
                 sides = 2 if not sided else entry_mkt + (0 if why == "alvo" else 1)
                 t = Trade(str(b.t.date()), side, entry, px, risk, why, sides)
