@@ -15,6 +15,8 @@ DATA = Path(__file__).resolve().parents[1] / "dados_teste"
 DEFAULT = {"max_trades": 4, "daily_stop_r": -2.0, "no_entry_last": 6}
 # Configuração congelada do EA B3AI_SCALPER_VWAP (meio da grade, NÃO otimizada).
 EA_CONFIG = {**DEFAULT, "dev": 2.5, "stop_atr": 1.5, "tgt_r": 1.0, "time_exit": 6}
+# Padrão do EA v1.30: InpFiltroDia = FILTRO_CONTRA, custo por lado (TP limitado no servidor).
+EA_DEFAULT = {**EA_CONFIG, "trend_filter": "contra", "cost_model": "sides"}
 
 
 def variants_report(files: list[Path], costs: Costs, session: tuple = (None, None)) -> None:
@@ -33,16 +35,16 @@ def variants_report(files: list[Path], costs: Costs, session: tuple = (None, Non
         out += [stats(run(d[j * k:(j + 1) * k], fn, p), costs).exp_pts for j in range(3)]
         return out
 
-    fn0, v0 = VARIANTS["atual"]
+    fn0, v0 = VARIANTS["sem_filtro"]
     base = cells(fn0, {**EA_CONFIG, **v0})
     labels = [f"{n}:{s}" for n in data for s in ("treino", "teste")] + [f"{biggest}:terço{j + 1}" for j in range(3)]
     print("E líquida (pts/op) por célula: " + " | ".join(labels))
     for vname, (fn, v) in VARIANTS.items():
         p = {**EA_CONFIG, **v}
-        c = base if vname == "atual" else cells(fn, p)
+        c = base if vname == "sem_filtro" else cells(fn, p)
         wins = sum(x > y for x, y in zip(c, base))
         tot = {n: stats(run(d, fn, p), costs) for n, d in data.items()}
-        verdict = "—" if vname == "atual" else ("ACEITA" if wins == len(c) else f"rejeitada ({wins}/{len(c)} células melhores)")
+        verdict = "base" if vname == "sem_filtro" else ("ACEITA" if wins == len(c) else f"rejeitada ({wins}/{len(c)} células melhores)")
         print(f"{vname:17s} " + " ".join(f"{x:+7.1f}" for x in c) + f"   {verdict}")
         for n, st in tot.items():
             print(f"{'':17s}   {n}: {st.line()}")
@@ -95,11 +97,12 @@ def main() -> None:
         variants_report(files, costs, session)
         return
     if a.ea:
-        from backtest import s_vwap_revert
-        print(f"EA B3AI_SCALPER_VWAP {EA_CONFIG} | custo {costs.pts():.1f} pts/operação")
+        from backtest import s_vwap_revert_trend
+        print(f"EA B3AI_SCALPER_VWAP v1.30 {EA_DEFAULT} | custo: {a.friction:g} pts por ida e volta a mercado "
+              f"(TP limitado não paga) + R$ {a.brl:.2f}")
         for f in files:
             days = by_day(load_csv(f, *session))
-            print(f"  {f.name:12s} {len(days):3d} pregões  {stats(run(days, s_vwap_revert, EA_CONFIG), costs).line()}")
+            print(f"  {f.name:12s} {len(days):3d} pregões  {stats(run(days, s_vwap_revert_trend, EA_DEFAULT), costs).line()}")
         return
     print(f"Custos: {a.friction:g} pts de atrito + R$ {a.brl:.2f}/contrato  (= {costs.pts():.1f} pts por operação)\n")
     for f in files:

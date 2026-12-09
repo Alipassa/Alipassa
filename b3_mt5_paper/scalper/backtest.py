@@ -253,12 +253,12 @@ def s_vwap_revert_trend(day, i, p):
 
 # Variantes pré-declaradas (hipóteses fixadas ANTES de ver o resultado; ver SCALPER.md §7)
 VARIANTS: dict[str, tuple[Strategy, dict]] = {
-    "atual":             (s_vwap_revert, {"cost_model": "sides"}),
+    "sem_filtro":        (s_vwap_revert, {"cost_model": "sides"}),            # EA até a v1.20
     "alvo_vwap":         (s_vwap_revert, {"cost_model": "sides", "tgt_mode": "vwap"}),
     "entrada_limitada":  (s_vwap_revert, {"cost_model": "sides", "entry": "limit"}),
     "sem_30min":         (s_vwap_revert, {"cost_model": "sides", "skip_min": 30}),
     "a_favor_do_dia":    (s_vwap_revert_trend, {"cost_model": "sides", "trend_filter": "a_favor"}),
-    "contra_o_dia":      (s_vwap_revert_trend, {"cost_model": "sides", "trend_filter": "contra"}),   # achado pós-hoc
+    "contra_o_dia":      (s_vwap_revert_trend, {"cost_model": "sides", "trend_filter": "contra"}),   # padrão do EA v1.30 (pós-hoc)
 }
 
 

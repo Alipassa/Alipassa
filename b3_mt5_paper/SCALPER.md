@@ -9,7 +9,7 @@
 
 | Arquivo | O que é |
 | --- | --- |
-| `mql5/B3AI_SCALPER_VWAP.mq5` | EA autônomo: calcula o sinal sozinho e roda no **Strategy Tester** com ticks reais do WIN |
+| `mql5/B3AI_SCALPER_VWAP.mq5` | EA autônomo (v1.30, filtro contra a tendência do dia ligado): calcula o sinal sozinho e roda no **Strategy Tester** com ticks reais do WIN |
 | `scalper/backtest.py` | Backtester em Python com a **mesma lógica** do EA e regras anti-autoengano |
 | `scalper/research.py` | Pesquisa walk-forward (escolhe no treino, mede no teste) e `--ea` (configuração congelada) |
 | `dados_teste/bvsp_m1/m2/m5.csv` | Ibovespa intradiário (Yahoo): M1 19 pregões, M2 30, M5 60 (set–dez/2026) |
@@ -184,6 +184,22 @@ para serem julgadas com o histórico real do WIN:
 - `InpAlvoNaVWAP = false`: alvo na VWAP do sinal.
 - `InpFiltroDia = FILTRO_NENHUM`: `FILTRO_CONTRA` só opera contra a direção do dia; `FILTRO_A_FAVOR` existe para
   comparação, mas foi rejeitado.
+
+### 7.0 EA v1.30: filtro contra a tendência ligado por padrão (decisão do usuário)
+
+A pedido do usuário, `InpFiltroDia = FILTRO_CONTRA` passou a ser o padrão: o robô só vende acima da VWAP em dia de
+alta e só compra abaixo dela em dia de baixa. Para voltar ao comportamento anterior, use `FILTRO_NENHUM`.
+`research.py --ea` agora simula exatamente esse padrão.
+
+| Dados | Sem trava | Com trava R$ 100 (modo REAL) |
+| --- | --- | --- |
+| M1 (19 pregões) | 69 op · +R$ 175 · DD R$ 136 · t 0,50 | 66 op · +R$ 145 · pior dia −R$ 88 |
+| M2 (30 pregões) | 105 op · +R$ 81 · DD R$ 511 · t 0,11 | 103 op · −R$ 77 · pior dia −R$ 102 |
+| M5 (60 pregões) | 129 op · +R$ 754 · DD R$ 1.189 · t 0,80 | 86 op · +R$ 183 · pior dia −R$ 99 |
+
+Ressalvas que continuam valendo: a escolha foi pós-hoc (§7), o teste do M5 segue negativo (−56,7 pts/op) e t < 1 em
+todos os casos. Não há evidência estatística de lucro. Valide com o histórico do WIN (§7.1) e no Strategy Tester
+antes de usar conta real.
 
 ### 7.1 O que pode de fato melhorar o resultado: anos de dados do WIN
 

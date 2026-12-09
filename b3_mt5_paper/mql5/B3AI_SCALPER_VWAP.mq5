@@ -21,7 +21,7 @@
 //| Tester com ticks reais do WIN antes de qualquer conclusão.        |
 //+------------------------------------------------------------------+
 #property copyright "B3 AI"
-#property version   "1.20"
+#property version   "1.30"
 #property description "Scalper VWAP para WIN - PAPER/DEMO/REAL (REAL exige confirmacao)."
 
 #include <Trade\Trade.mqh>
@@ -35,9 +35,9 @@ enum ENUM_B3_MODO
 
 enum ENUM_B3_FILTRO_DIA
   {
-   FILTRO_NENHUM  = 0,  // nenhum (configuração testada)
+   FILTRO_NENHUM  = 0,  // nenhum (versão até a v1.20)
    FILTRO_A_FAVOR = 1,  // só a favor da direção do dia (REJEITADO no backtest)
-   FILTRO_CONTRA  = 2   // só contra a direção do dia (experimental)
+   FILTRO_CONTRA  = 2   // só contra a direção do dia (PADRÃO desde a v1.30)
   };
 
 input group "Modo"
@@ -56,7 +56,7 @@ input double           InpDevATR          = 2.5;   // afastamento mínimo da VWA
 input int              InpATRPeriodo      = 14;
 input int              InpBarrasAquec     = 6;     // barras da sessão antes do 1º sinal
 input bool             InpVWAPComVolume   = false; // false = TWAP (igual ao backtest)
-input ENUM_B3_FILTRO_DIA InpFiltroDia     = FILTRO_NENHUM; // experimental: teste no Strategy Tester antes
+input ENUM_B3_FILTRO_DIA InpFiltroDia     = FILTRO_CONTRA; // padrão: só opera contra a direção do dia
 
 input group "Saída"
 input double           InpStopATR         = 1.5;

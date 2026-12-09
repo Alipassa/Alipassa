@@ -147,7 +147,7 @@ class Variants(unittest.TestCase):
         self.assertIsNone(bt.s_vwap_revert_trend(day, 11, {**p, "trend_filter": "a_favor"}))
 
     def test_variants_registry(self):
-        self.assertEqual(set(bt.VARIANTS), {"atual", "alvo_vwap", "entrada_limitada", "sem_30min",
+        self.assertEqual(set(bt.VARIANTS), {"sem_filtro", "alvo_vwap", "entrada_limitada", "sem_30min",
                                             "a_favor_do_dia", "contra_o_dia"})
 
     def test_load_mt5_export_with_session_filter(self):
@@ -220,9 +220,12 @@ class EAParity(unittest.TestCase):
         self.assertEqual(src.count("g_trade.Buy("), 1)
         self.assertEqual(src.count("g_trade.Sell("), 1)
 
-    def test_experimental_options_default_off(self):
+    def test_defaults_v130(self):
         src = (Path(__file__).resolve().parents[1] / "mql5" / "B3AI_SCALPER_VWAP.mq5").read_text(encoding="utf-8")
-        self.assertIn("InpFiltroDia     = FILTRO_NENHUM", src)
+        self.assertIn("InpFiltroDia     = FILTRO_CONTRA", src)        # filtro contra a tendência ligado
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scalper"))
+        import research
+        self.assertEqual(research.EA_DEFAULT["trend_filter"], "contra")   # backtest --ea espelha o EA
         self.assertIn("InpAlvoNaVWAP      = false", src)
         self.assertIn("double move = c - r[first].open", src)
 
