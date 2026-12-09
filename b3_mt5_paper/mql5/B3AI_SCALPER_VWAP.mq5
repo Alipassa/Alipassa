@@ -21,7 +21,7 @@
 //| Tester com ticks reais do WIN antes de qualquer conclusão.        |
 //+------------------------------------------------------------------+
 #property copyright "B3 AI"
-#property version   "1.33"
+#property version   "1.34"
 #property description "Scalper VWAP para WIN - PAPER/DEMO/REAL (REAL exige confirmacao)."
 
 #include <Trade\Trade.mqh>
@@ -43,7 +43,7 @@ enum ENUM_B3_FILTRO_DIA
 input group "Modo"
 input ENUM_B3_MODO     InpModo            = MODO_PAPER;
 input long             InpMagic           = 20261209;
-input double           InpLotes           = 1.0;
+input double           InpLotes           = 2.0;
 
 input group "Conta REAL (só vale com InpModo = REAL)"
 input string           InpConfirmacaoReal = "";      // digite exatamente: EU ACEITO O RISCO

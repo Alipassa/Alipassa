@@ -106,7 +106,7 @@ t < 1, **não há evidência de lucro**. O drawdown (R$ 1.638) é mais de 3× o 
 | --- | --- | --- |
 | `InpModo` | `REAL` | sem isso, nenhuma ordem vai para a conta real |
 | `InpConfirmacaoReal` | `EU ACEITO O RISCO` (exato) | vem vazio; qualquer outro texto impede o EA de iniciar |
-| `InpLotes` ≤ `InpLotesMaxReal` | padrão: lote 1, máximo 2 (v1.31) | lote acima da trava impede o EA de iniciar |
+| `InpLotes` ≤ `InpLotesMaxReal` | padrão: lote 2, máximo 2 (v1.34) | lote acima da trava impede o EA de iniciar |
 | `InpPerdaMaxDiaBRL` | > 0 (padrão R$ 100; foi R$ 200 só na v1.32) | perda realizada no dia ≥ limite → nenhuma entrada nova até o dia seguinte |
 
 A trava em R$ age **antes** de cada entrada: a operação só abre se o stop dela couber no que sobra do limite do dia
@@ -133,7 +133,7 @@ zero (|t| < 1).
 
 O Strategy Tester executa **exatamente o mesmo código** do modo REAL, mas com dinheiro simulado:
 1. Strategy Tester → `B3AI_SCALPER_VWAP`, `WIN$N`, M5, **"Cada tick baseado em ticks reais"**, 12 meses ou mais.
-2. Parâmetros: `InpModo = REAL`, `InpConfirmacaoReal = EU ACEITO O RISCO`, `InpLotes = 1`,
+2. Parâmetros: `InpModo = REAL`, `InpConfirmacaoReal = EU ACEITO O RISCO`, `InpLotes = 2`,
    `InpPerdaMaxDiaBRL = 100`.
 3. Confira no Diário do testador:
    - nenhuma ordem depois das 16:30 e nenhuma posição depois das 16:55;
@@ -142,7 +142,7 @@ O Strategy Tester executa **exatamente o mesmo código** do modo REAL, mas com d
    - nenhum dia com perda muito acima de R$ 100 por contrato (gaps e custos podem passar alguns reais).
 4. Teste também as recusas, que devem impedir o EA de iniciar:
    - `InpConfirmacaoReal` vazio ou com outro texto;
-   - `InpLotes = 2` com `InpLotesMaxReal = 1`;
+   - `InpLotes = 3` com `InpLotesMaxReal = 2`;
    - `InpPerdaMaxDiaBRL = 0`.
 5. Só depois disso, se o resultado do item 1 passar no critério da seção 4, ligue numa conta real com 1 contrato.
 
