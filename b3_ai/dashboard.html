@@ -245,9 +245,10 @@ footer{margin-top:20px;color:var(--muted);font-size:12px}
 
 <section class="grid g2">
   <div class="card">
-    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="margin:0">Gráfico</h2><span class="sp"></span><div class="seg" id="tfSeg"></div></div>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="margin:0">Gráfico</h2><span class="sp"></span><label class="small muted" style="display:flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" id="kcOn"> Keltner</label><label class="small muted" style="display:flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" id="avOn"> Avisos</label><div class="seg" id="tfSeg"></div></div>
     <div class="chartbox" style="margin-top:8px"><canvas id="chart"></canvas></div>
-    <div class="small muted">Candles: ▲ alta em verde, ▼ queda em vermelho · linhas tracejadas: pivô (P), resistências (R1, R2) e suportes (S1, S2) · no gráfico de 5 min, ▲▼ soltos marcam os sinais de reversão.</div>
+    <div class="small muted">Candles: ▲ alta em verde, ▼ queda em vermelho · linhas tracejadas: pivô (P), resistências (R1, R2) e suportes (S1, S2) · no gráfico de 5 min, ▲▼ soltos marcam os sinais de reversão.<span id="kcLeg"></span></div>
+    <div id="avBox" style="margin-top:10px"></div>
   </div>
   <div class="card">
     <h2>Confronto: exterior × Brasil</h2>
@@ -341,6 +342,7 @@ let S=null,B3=[],asset="WIN",hz="Diário",hzManual=false,tf="D1",newsWin="diario
 const PER=60;
 try{asset=localStorage.getItem("b3ai.asset")||asset;tf=localStorage.getItem("b3ai.tf")||tf}catch(e){}
 const save=(k,v)=>{try{localStorage.setItem("b3ai."+k,v)}catch(e){}};
+let kcOn=true,avOn=true;try{kcOn=localStorage.getItem("b3ai.kc")!=="0";avOn=localStorage.getItem("b3ai.av")!=="0"}catch(e){}
 const dec=()=>asset==="WIN"?0:1;
 
 function seg(el,items,cur,on){el.innerHTML=items.map(([v,l])=>`<button class="${v===cur?"on":""}" data-v="${esc(v)}">${esc(l)}</button>`).join("");
@@ -872,10 +874,36 @@ function renderB3Table(){
 
 // ---------------------------------------------------------------- gráfico de candles
 let chartGeo=null;
+const TFS={M5:300,M15:900,D1:86400};
+// Keltner: média exponencial de 20 ± 2 × ATR de 10 (contexto visual; no teste de 21 anos não deu vantagem como sinal)
+function keltner(B,n=20,na=10,k=2){const a=2/(n+1);let e=null,at=null;
+  return B.map((b,i)=>{e=e==null?b[4]:e+a*(b[4]-e);const tr=i?Math.max(b[2]-b[3],Math.abs(b[2]-B[i-1][4]),Math.abs(b[3]-B[i-1][4])):b[2]-b[3];
+    at=at==null?tr:at+(tr-at)/na;return i<n?null:[e,e+k*at,e-k*at]})}
+// avisos com direção (▲ alta / ▼ queda) que o painel deu para este ativo desde que foi aberto
+function avisosDir(){return (S.novidades||[]).filter(n=>n.lado&&n.ativo===asset&&n.ts).sort((a,b)=>a.ts-b.ts)}
+function barAt(B,ts,sec){for(let i=B.length-1;i>=0;i--)if(B[i][0]<=ts)return i===B.length-1&&ts>=B[i][0]+sec?-1:i;return -1}
+function renderAvisos(){
+  const box=$("avBox"),A=S&&S.ok&&S.ativos[asset];if(!box)return;
+  const B=(A&&A.candles&&A.candles.M5)||[],L=avisosDir().filter(n=>B.length&&n.ts>=B[0][0]);
+  if(!avOn||!L.length){box.innerHTML=avOn?'<div class="small faint">Nenhum aviso com direção (alta ou queda) para este ativo desde que o painel foi aberto.</div>':"";return}
+  const d=dec(),last=B[B.length-1],now=last[0]+300,HZ=[15,30,60];
+  const after=(n,m)=>{const t=n.ts+m*60;if(t>now)return null;const j=barAt(B,t,300);return j<0?null:B[j][4]};
+  let fav={},tot={};
+  const rows=L.slice(-12).reverse().map(n=>{const i=barAt(B,n.ts,300);if(i<0)return "";const base=B[i][4];
+    const cell=v=>{if(v==null)return '<td class="num faint">—</td>';const p=n.lado*(v-base);return `<td class="num ${p>0?"up":p<0?"down":"muted"}">${p>0?"+":""}${nf(p,d)}</td>`};
+    HZ.forEach(m=>{const v=after(n,m);if(v!=null){tot[m]=(tot[m]||0)+1;if(n.lado*(v-base)>0)fav[m]=(fav[m]||0)+1}});
+    const hr=new Date(n.ts*1000).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
+    return `<tr><td>${hr}</td><td class="${n.lado>0?"up":"down"}">${n.lado>0?"▲":"▼"}</td><td class="l" style="max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(n.titulo)}">${n.icone||""} ${esc(n.tipo)} · ${esc(n.titulo)}</td><td class="num">${nf(base,d)}</td>${HZ.map(m=>cell(after(n,m))).join("")}${cell(last[4])}</tr>`}).join("");
+  const resumo=HZ.filter(m=>tot[m]).map(m=>`${m} min: ${fav[m]||0} de ${tot[m]} a favor`).join(" · ");
+  box.innerHTML=`<h2 style="margin:6px 0">Avisos do painel × o que o preço fez</h2>
+  <table style="font-size:12px"><tr><th class="l">Hora</th><th class="l">Lado</th><th class="l">Aviso</th><th>Preço</th><th>15 min</th><th>30 min</th><th>60 min</th><th>Agora</th></tr>${rows}</table>
+  <div class="small muted" style="margin-top:4px">Pontos a favor (+) ou contra (−) da direção do aviso, contados do fechamento do candle de 5 min em que ele saiu. ${resumo?"<b>"+resumo+"</b>.":""}
+  Notícia com ▲▼ é o tom da manchete, não uma previsão testada: só as estratégias com acerto medido (gap) têm histórico. Poucos avisos num dia não provam nada — some vários dias antes de confiar.</div>`;
+}
 function drawChart(){
   const cv=$("chart"),A=S&&S.ok&&S.ativos[asset]; if(!A)return;
   seg($("tfSeg"),[["D1","Diário"],["M15","15 min"],["M5","5 min"]],tf,v=>{tf=v;save("tf",v);drawChart()});
-  const bars=(A.candles[tf]||[]).slice(-110); const dpr=window.devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;
+  const all=A.candles[tf]||[],bars=all.slice(-110),kc=kcOn?keltner(all).slice(-110):[]; const dpr=window.devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;
   cv.width=W*dpr;cv.height=H*dpr;const g=cv.getContext("2d");g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);
   const css=getComputedStyle(document.documentElement),col=n=>css.getPropertyValue(n).trim();
   if(bars.length<2){g.fillStyle=col("--muted");g.fillText("sem barras neste timeframe",10,20);chartGeo=null;return;}
@@ -883,12 +911,20 @@ function drawChart(){
   let lo=Math.min(...bars.map(b=>b[3])),hi=Math.max(...bars.map(b=>b[2]));
   const lv=tf==="D1"?[]:[["P",L.pivot],["R1",L.r1],["R2",L.r2],["S1",L.s1],["S2",L.s2]].filter(([,v])=>v>lo-(hi-lo)*.6&&v<hi+(hi-lo)*.6);
   lv.forEach(([,v])=>{lo=Math.min(lo,v);hi=Math.max(hi,v)});
+  kc.forEach(k=>{if(k){lo=Math.min(lo,k[2]);hi=Math.max(hi,k[1])}});
   const m=(hi-lo)*.05||1;lo-=m;hi+=m;
   const y=v=>padT+(hi-v)/(hi-lo)*(H-padT-padB),step=(W-padR)/bars.length,bw=Math.max(1,Math.min(9,step*.7));
   g.font="11px system-ui,sans-serif";g.textBaseline="middle";
   g.strokeStyle=col("--border");g.fillStyle=col("--muted");g.lineWidth=1;
   for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4,yy=y(v);g.beginPath();g.moveTo(0,yy);g.lineTo(W-padR,yy);g.stroke();g.fillText(nf(v,d),W-padR+6,yy)}
   g.setLineDash([4,4]);lv.forEach(([n,v])=>{g.strokeStyle=col("--faint");g.beginPath();g.moveTo(0,y(v));g.lineTo(W-padR,y(v));g.stroke();g.fillStyle=col("--faint");g.fillText(n,4,y(v)-7)});g.setLineDash([]);
+  if(kc.some(k=>k)){const line=(j,dash,w)=>{g.setLineDash(dash);g.lineWidth=w;g.beginPath();let on=false;
+      kc.forEach((k,i)=>{if(!k){on=false;return}const x=i*step+step/2;on?g.lineTo(x,y(k[j])):g.moveTo(x,y(k[j]));on=true});g.stroke()};
+    g.save();g.strokeStyle=col("--accent");g.globalAlpha=.75;line(1,[],1.3);line(2,[],1.3);g.globalAlpha=.55;line(0,[2,3],1);g.restore();g.setLineDash([]);g.lineWidth=1}
+  if(avOn&&tf!=="D1"){const sec=TFS[tf];g.save();g.font="12px system-ui,sans-serif";g.textAlign="center";
+    avisosDir().forEach(n=>{const i=barAt(bars,n.ts,sec);if(i<0||n.ts<bars[0][0])return;const x=i*step+step/2,c=col(n.lado>0?"--up":"--down");
+      g.strokeStyle=c;g.globalAlpha=.35;g.setLineDash([3,3]);g.beginPath();g.moveTo(x,padT+12);g.lineTo(x,H-padB);g.stroke();g.setLineDash([]);
+      g.globalAlpha=1;g.fillStyle=c;g.fillText(n.lado>0?"▲":"▼",x,padT+10)});g.restore()}
   bars.forEach((b,i)=>{const x=i*step+step/2,up=b[4]>=b[1],c=col(up?"--up":"--down");g.strokeStyle=c;g.fillStyle=c;
     g.beginPath();g.moveTo(x,y(b[2]));g.lineTo(x,y(b[3]));g.stroke();const y1=y(Math.max(b[1],b[4])),y2=y(Math.min(b[1],b[4]));g.fillRect(x-bw/2,y1,bw,Math.max(1,y2-y1))});
   g.fillStyle=col("--muted");g.textBaseline="alphabetic";
@@ -896,11 +932,17 @@ function drawChart(){
   for(let i=0;i<bars.length;i+=Math.ceil(bars.length/6)){g.fillText(lab(bars[i][0]+(tf==="D1"?8*3600:0)),i*step,H-5)}
   if(tf==="M5"&&A.reversao){const m=new Map(A.reversao.recentes.map(r=>[r.ts,r.lado]));g.font="13px system-ui,sans-serif";g.textAlign="center";
     bars.forEach((b,i)=>{const l=m.get(b[0]);if(!l)return;const x=i*step+step/2;g.fillStyle=col(l>0?"--up":"--down");g.fillText(l>0?"▲":"▼",x,l>0?y(b[3])+14:y(b[2])-6)});g.textAlign="left"}
-  chartGeo={bars,step,lab,d};
+  chartGeo={bars,step,lab,d,kc};
+  const kl=kc.length&&kc[kc.length-1],lb=bars[bars.length-1];
+  $("kcLeg").innerHTML=kl?` · <span style="color:var(--accent)">Keltner (20, 2×ATR10)</span>: superior ${nf(kl[1],d)} · média ${nf(kl[0],d)} · inferior ${nf(kl[2],d)} — preço ${lb[4]>kl[1]?"<b>acima da banda</b>":lb[4]<kl[2]?"<b>abaixo da banda</b>":"dentro da banda"}. Use como referência de esticado/stop; no teste de 21 anos ele não deu vantagem como sinal de entrada.`:"";
+  renderAvisos();
 }
+$("kcOn").checked=kcOn;$("avOn").checked=avOn;
+$("kcOn").onchange=()=>{kcOn=$("kcOn").checked;save("kc",kcOn?"1":"0");drawChart()};
+$("avOn").onchange=()=>{avOn=$("avOn").checked;save("av",avOn?"1":"0");drawChart()};
 $("chart").addEventListener("mousemove",e=>{if(!chartGeo)return;const r=e.target.getBoundingClientRect(),i=Math.floor((e.clientX-r.left)/chartGeo.step),b=chartGeo.bars[i],t=$("tip");
   if(!b){t.style.display="none";return}const v=(b[4]/b[1]-1)*100,d=chartGeo.d;
-  t.innerHTML=`<b>${chartGeo.lab(b[0]+(tf==="D1"?8*3600:0))}</b><br>Abertura ${nf(b[1],d)} · Máx. ${nf(b[2],d)}<br>Mín. ${nf(b[3],d)} · Fech. ${nf(b[4],d)} ${chg(v)}`;
+  t.innerHTML=`<b>${chartGeo.lab(b[0]+(tf==="D1"?8*3600:0))}</b><br>Abertura ${nf(b[1],d)} · Máx. ${nf(b[2],d)}<br>Mín. ${nf(b[3],d)} · Fech. ${nf(b[4],d)} ${chg(v)}`+(chartGeo.kc&&chartGeo.kc[i]?`<br><span style="color:var(--accent)">Keltner</span> ${nf(chartGeo.kc[i][1],d)} / ${nf(chartGeo.kc[i][0],d)} / ${nf(chartGeo.kc[i][2],d)}`:"");
   t.style.display="block";t.style.left=Math.min(e.clientX+14,innerWidth-230)+"px";t.style.top=(e.clientY+14)+"px"});
 $("chart").addEventListener("mouseleave",()=>$("tip").style.display="none");
 addEventListener("resize",drawChart);

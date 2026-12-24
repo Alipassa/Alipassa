@@ -345,3 +345,9 @@ O saldo entre os dois mostra quem está empurrando o preço.
   **guarda o fluxo de cada dia em que fica aberto** em `dados/fluxo/`, então o histórico para o estudo cresce sozinho mesmo que o
   terminal não entregue o passado. `diagnostico_fluxo.bat` (`python -m b3_ai --fonte mt5 fluxo-diagnostico`) mostra, dia a dia,
   o que o terminal entrega: quantidade de negócios, primeiro e último horário, proporção com lado agressor e o erro, se houver.
+
+## Keltner no gráfico e avisos × preço
+
+- **Teste (21 anos de diário, 2 anos de 60 min, 6 meses de 15 min, 2 meses de 5 min):** o Keltner (média 20 ± 2×ATR10, também 1,5× e 2,5×) não deu vantagem como sinal. Fechou fora da banda → seguir ou ir contra: o resultado inverte entre 2005–2019 e 2019–2026. No 5 min, "fora da banda → contra até a média" acerta 68%, mas perde dinheiro na 2ª metade (ganhos pequenos, perdas grandes).
+- **Candidata não confirmada:** gap forte com abertura fora da banda diária de 1,5×: 68% em 2005–2019, mas 60% em 2019–2026, contra 63% dos gaps de dentro da banda. Não entrou como regra.
+- **No painel:** o Keltner aparece no gráfico (caixa "Keltner") só como referência de preço esticado e de stop. A caixa "Avisos" marca no gráfico cada aviso com direção (▲/▼), e a tabela "Avisos do painel × o que o preço fez" mostra os pontos a favor ou contra após 15, 30 e 60 min e até agora. Os avisos contam desde que o painel foi aberto.
