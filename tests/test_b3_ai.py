@@ -1088,7 +1088,10 @@ class FakeMT5Ticks:
         return self.copy_ticks_range(sym, a, a + timedelta(hours=12), how)[:n]
 
     def copy_rates_range(self, sym, tf, a, b):
-        return self.np.array([(0, 1e6 if sym == "WINZ26" else 10.0)], dtype=[("time", "i8"), ("real_volume", "f8")])
+        from datetime import date as _d
+        from b3_ai import fluxo as _f
+        liq = _f.win_contracts(_d.today())[0]          # o contrato mais negociado depende do dia em que o teste roda
+        return self.np.array([(0, 1e6 if sym in ("WINZ26", liq) else 10.0)], dtype=[("time", "i8"), ("real_volume", "f8")])
 
     def copy_rates_from_pos(self, sym, tf, i, n):
         return self.copy_rates_range(sym, tf, None, None)
@@ -1118,13 +1121,14 @@ class FluxoTest(unittest.TestCase):
 
     def test_coleta_e_saldo(self):
         import tempfile
+        from datetime import date
         from b3_ai import fluxo
         with tempfile.TemporaryDirectory() as d:
             r = fluxo.collect(FakeMT5Ticks(), d, days=6, log=lambda *_: None)
             self.assertGreaterEqual(r["baixados"], 3)
             self.assertEqual(r["lado"], ["B3"])
             days = fluxo.load_days(d)
-            self.assertTrue(days and days[0]["simbolo"] == "WINZ26")
+            self.assertTrue(days and days[0]["simbolo"] in fluxo.win_contracts(date.fromisoformat(days[0]["data"])))
             bk = days[0]["buckets"]
             self.assertEqual(bk[0]["m"], 540)
             self.assertAlmostEqual(sum(b["vb"] for b in bk) / sum(b["vs"] for b in bk), 3.0)
