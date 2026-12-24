@@ -1112,6 +1112,23 @@ class FakeMT5Ticks:
                                           ("flags", "u4"), ("bid", "f8"), ("ask", "f8")])
 
 
+class KeltnerTest(unittest.TestCase):
+    def test_banda(self):
+        from b3_ai import simulate
+        bars = [(i, 100.0, 101.0, 99.0, 100.0) for i in range(60)]
+        k = simulate.keltner_last(bars)
+        self.assertAlmostEqual(k["media"], 100.0)
+        self.assertAlmostEqual(k["atr"], 2.0, places=3)
+        self.assertAlmostEqual(k["sup"], 103.0, places=3)
+        self.assertAlmostEqual(k["inf"], 97.0, places=3)
+        self.assertIsNone(simulate.keltner_last(bars[:10]))
+
+    def test_conferencia_registrada(self):
+        from b3_ai import engine
+        src = open(engine.__file__, encoding="utf-8").read()
+        self.assertIn('("WIN", "Gap + Keltner")', src)
+
+
 class FluxoTest(unittest.TestCase):
     def test_contratos(self):
         from datetime import date

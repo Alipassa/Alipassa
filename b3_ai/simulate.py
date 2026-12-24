@@ -173,6 +173,27 @@ def gap_state(bars15: list[tuple], is_open: bool, min_sessions: int = 40) -> Opt
             "resultado_pts": (side * (prev - op) if alvo_hit else side * (ss[-1][-1][4] - op)) if side else None}
 
 
+# Keltner diário (média exponencial de 20 ± 1,5 × ATR de 10). Candidata EM OBSERVAÇÃO: gap forte com abertura fora da banda,
+# do lado do gap (preço esticado longe da média). 21 anos de diário do mini: 68 % (163 casos) em 2005–2019, mas 60 % (60 casos)
+# em 2019–2026, contra 63 % dos gaps de dentro da banda — não confirmou no período recente; o painel só confere ao vivo.
+KELTNER_MULT = 1.5
+KELTNER_TESTE = {"antigo": {"periodo": "2005–2019", "n": 163, "acerto": 0.68}, "recente": {"periodo": "2019–2026", "n": 60, "acerto": 0.60},
+                 "dentro_recente": 0.63}
+
+
+def keltner_last(bars: list[tuple], n: int = 20, na: int = 10, mult: float = KELTNER_MULT) -> Optional[dict]:
+    """Banda de Keltner no último candle (diário já fechado)."""
+    if len(bars) < n + 5:
+        return None
+    k = 2 / (n + 1)
+    e, a = bars[0][4], bars[0][2] - bars[0][3]
+    for i in range(1, len(bars)):
+        b, pc = bars[i], bars[i - 1][4]
+        e += k * (b[4] - e)
+        a += (max(b[2] - b[3], abs(b[2] - pc), abs(b[3] - pc)) - a) / na
+    return {"media": e, "sup": e + mult * a, "inf": e - mult * a, "atr": a, "mult": mult}
+
+
 def gap_preopen(bars15: list[tuple], min_sessions: int = 40) -> Optional[dict]:
     """Com o pregão FECHADO: o que precisa acontecer na próxima abertura para haver sinal forte.
 

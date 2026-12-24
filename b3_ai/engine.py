@@ -423,6 +423,14 @@ class Engine:
         # confiança do sinal forte: forte só se a vantagem também aparece no histórico longo; senão, moderada (vantagem recente)
         out["longo_comprovado"] = bool(lg.get("n") and "lucro comprovado" in (lg.get("veredito") or ""))
         roll = simulate.skip_for(k, [(time.time() - 400 * 86400,), (time.time() + 30 * 86400,)]) or set()
+        kc = None
+        if k == "WIN":                                  # só testado no mini índice
+            today = brt(time.time()).strftime("%Y-%m-%d")
+            try:
+                kc = simulate.keltner_last([b for b in d.bars if M.bar_date(b[0]) < today])
+            except Exception:  # noqa: BLE001
+                kc = None
+            out["keltner"] = dict(kc, teste=simulate.KELTNER_TESTE) if kc else None
         try:
             st_now = simulate.gap_state(bars15, is_open)
         except Exception:  # noqa: BLE001
@@ -440,6 +448,9 @@ class Engine:
             st_now["alvo_rs"] = abs(st_now["abertura"] - st_now["alvo"]) * simulate.POINT[k]
             st_now["operar"] = bool(st_now["grande"] and st_now["contextos"] == 2 and not st_now["troca"] and not st_now["vespera_feriado"])
             st_now["fraco"] = bool(st_now["grande"] and st_now["contextos"] == 1)
+            if kc and st_now["lado"]:                # candidata EM OBSERVAÇÃO: abriu fora da banda diária, do lado do gap
+                op = st_now["abertura"]
+                st_now["keltner"] = dict(kc, fora=bool((st_now["lado"] < 0 and op > kc["sup"]) or (st_now["lado"] > 0 and op < kc["inf"])))
             if st_now["grande"] and not st_now["troca"]:           # registra a operação de papel uma vez por pregão: entrada = abertura, lado = contra o gap
                 p_side = 0.75 if st_now["lado"] > 0 else 0.25
                 self.mem.record(k, "Devolução de gap", d.dates[-1], st_now["abertura"], p_side)
@@ -447,6 +458,8 @@ class Engine:
                     self.mem.record(k, "Gap com contexto", d.dates[-1], st_now["abertura"], p_side)
                 if st_now["operar"]:
                     self.mem.record(k, "Gap sinal forte", d.dates[-1], st_now["abertura"], p_side)
+                    if (st_now.get("keltner") or {}).get("fora"):
+                        self.mem.record(k, "Gap + Keltner", d.dates[-1], st_now["abertura"], p_side)
         if not is_open:
             try:
                 out["pre"] = simulate.gap_preopen(bars15)
@@ -462,7 +475,7 @@ class Engine:
         closes = dict(zip(d.dates, d.close))
         last_done = d.dates[-1] if complete else d.dates[-2]
         sess = {brt(x[0][0]).strftime("%Y-%m-%d"): x for x in M.sessions_gap(bars15, 2 * 3600) if x}
-        for hz in ("Devolução de gap", "Gap com contexto", "Gap sinal forte"):
+        for hz in ("Devolução de gap", "Gap com contexto", "Gap sinal forte", "Gap + Keltner"):
             for due, ref, p in self.mem.pending(k, hz):
                 if due in closes and due <= last_done:
                     final = closes[due]
@@ -1435,12 +1448,14 @@ class Engine:
         out = []
         alvo = [("WIN", "Gap sinal forte"), ("WIN", "Abertura"), ("WDO", "Abertura"), ("WIN", "Fecho de hoje"),
                 ("WDO", "Fecho de hoje"), ("WIN", "Diário"), ("WDO", "Diário"),
-                ("WIN", "Mini × ações"), ("WIN", "Fluxo de agressão")]
+                ("WIN", "Mini × ações"), ("WIN", "Fluxo de agressão"), ("WIN", "Gap + Keltner")]
         for k, hz in alvo:
             rows = self.mem.resolved(k, hz, self.SAUDE_JANELA)
             n = len(rows)
             hits = sum(1 for p, o in rows if (p >= 0.5) == (o == 1))
-            if hz == "Gap sinal forte":
+            if hz == "Gap + Keltner":
+                esp = simulate.KELTNER_TESTE["recente"]["acerto"]
+            elif hz == "Gap sinal forte":
                 fo = (((ativos.get(k) or {}).get("gap") or {}).get("forte") or {})
                 esp = fo.get("acerto_bruto")
             else:
