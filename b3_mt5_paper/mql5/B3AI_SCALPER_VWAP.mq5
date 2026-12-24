@@ -21,7 +21,7 @@
 //| Tester com ticks reais do WIN antes de qualquer conclusão.        |
 //+------------------------------------------------------------------+
 #property copyright "B3 AI"
-#property version   "1.37"
+#property version   "1.38"
 #property description "Scalper VWAP para WIN - PAPER/DEMO/REAL (REAL exige confirmacao)."
 
 #include <Trade\Trade.mqh>
@@ -69,6 +69,11 @@ input group "Risco"
 input int              InpMaxTradesDia    = 4;
 input double           InpStopDiarioR     = -2.0;
 input double           InpSpreadMaxPts    = 10;   // 2 ticks: livro ralo = slippage maior
+
+input group "Notícias"
+input bool             InpFiltroFOMC      = true;     // não abre operação a partir do horário abaixo em dia de FOMC
+input string           InpFOMCBloqueioDe  = "14:30";  // horário do servidor (anúncio: 14:00 ET = 15:00/16:00 BRT)
+input string           InpFOMCExtras      = "";       // datas extras "AAAA.MM.DD,AAAA.MM.DD" (reuniões extraordinárias)
 
 input group "Horário (servidor)"
 input string           InpInicio          = "10:00";  // âncora da VWAP e início dos sinais
@@ -137,6 +142,37 @@ string DayKey(const datetime t) { return TimeToString(t, TIME_DATE); }
 double RoundTick(const double price) { return MathRound(price / g_tick) * g_tick; }
 
 double RoundPts(const double pts) { return MathMax(g_tick, MathRound(pts / g_tick) * g_tick); }
+
+//--- Filtro de notícia: decisões do FOMC (federalreserve.gov, reuniões agendadas 2024-2027).
+// Nas 2 últimas horas de dia de FOMC o Ibovespa teve o dobro da volatilidade (29,6 bp × 14,4 bp por hora).
+string g_fomc[] = {
+   "2024.01.31", "2024.03.20", "2024.05.01", "2024.06.12", "2024.07.31", "2024.09.18",
+   "2024.11.07", "2024.12.18", "2025.01.29", "2025.03.19", "2025.05.07", "2025.06.18",
+   "2025.07.30", "2025.09.17", "2025.10.29", "2025.12.10", "2026.01.28", "2026.03.18",
+   "2026.04.29", "2026.06.17", "2026.07.29", "2026.09.16", "2026.10.28", "2026.12.09",
+   "2027.01.27", "2027.03.17", "2027.04.28", "2027.06.09", "2027.07.28", "2027.09.15",
+   "2027.10.27", "2027.11.17"
+  };
+
+bool BloqueioFOMC()
+  {
+   if(!InpFiltroFOMC || MinuteOfDay(TimeCurrent()) < MinutesOf(InpFOMCBloqueioDe))
+      return false;
+   string today = TimeToString(TimeCurrent(), TIME_DATE);
+   for(int i = 0; i < ArraySize(g_fomc); i++)
+      if(g_fomc[i] == today)
+         return true;
+   string extra[];
+   int n = StringSplit(InpFOMCExtras, ',', extra);
+   for(int i = 0; i < n; i++)
+     {
+      StringTrimLeft(extra[i]);
+      StringTrimRight(extra[i]);
+      if(extra[i] == today)
+         return true;
+     }
+   return false;
+  }
 
 //+------------------------------------------------------------------+
 //| Persistência: sobrevive a reinício do terminal                   |
@@ -373,6 +409,8 @@ void TryEntry()
       return;
    if(InpPerdaMaxDiaBRL > 0 && g_dayBRL <= -InpPerdaMaxDiaBRL)
       return;                                    // limite de perda em R$ do dia atingido
+   if(BloqueioFOMC())
+      return;                                    // reta final de dia de FOMC: volatilidade dobrada
    int now = MinuteOfDay(TimeCurrent());
    if(now < MinutesOf(InpInicio) || now >= MinutesOf(InpUltimaEntrada))
       return;
