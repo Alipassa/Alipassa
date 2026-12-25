@@ -129,6 +129,19 @@ class MT5Test(unittest.TestCase):
         self.assertEqual((q["volume"], q["sl"], q["tp"]), (20.0, round(108.2 * (1 - r.stop), 2), round(108.2 * (1 + r.alvo), 2)))
         self.assertLessEqual(q["volume"] * 108.2, 11000 / 5)
 
+    def test_perp_e_24h_ficam_fora(self):
+        cam = "Markets\\Stocks\\USA\\"
+        self.assertTrue(am.e_acao(NS(name="MMM.US", path=cam + "MMM.US")))
+        self.assertFalse(am.e_acao(NS(name="TSLA.US-PERP", path="Markets\\Perp CFDs\\Stocks\\TSLA.US-PERP")))
+        self.assertFalse(am.e_acao(NS(name="MMM.US-24", path=cam + "MMM.US-24")))
+
+    def test_volume_real_e_de_ticks_nao_se_misturam(self):
+        m = FakeMT5()
+        linhas = m.copy_rates_from_pos("", 0, 0, 30)
+        linhas[3]["real_volume"] = 9e9
+        m.copy_rates_from_pos = lambda *_: linhas
+        self.assertEqual(am.velas(m, "XYZ.US", 30)[3].v, 1000)
+
     def test_ensaio_nao_envia(self):
         m = FakeMT5()
         self.ciclos(m, enviar=False)

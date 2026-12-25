@@ -35,7 +35,7 @@ import urllib.parse
 import urllib.request
 from bisect import bisect_right
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import NamedTuple, Optional
 
@@ -53,6 +53,8 @@ PAISES: dict[str, float] = {
     "hongkong": 0.0060, "korea": 0.0060, "taiwan": 0.0075, "india": 0.0060, "australia": 0.0045,
 }
 CUSTO_PADRAO = 0.0050
+# o mesmo, por sufixo da corretora (CFD não paga imposto de bolsa na compra) — também estimativa
+CUSTO_CFD = {"US": 0.0030, "GB": 0.0040, "DE": 0.0040, "FR": 0.0040, "AU": 0.0045, "HK": 0.0060}
 JUROS_CFD = 0.065           # estimativa: financiamento noturno de CFD comprado, ao ano, sobre o valor cheio da posição
 SUFIXO = {"BMFBOVESPA": ".SA", "LSE": ".L", "XETR": ".DE", "MIL": ".MI", "BME": ".MC", "SIX": ".SW", "OMXSTO": ".ST",
           "TSE": ".T", "KRX": ".KS", "KOSDAQ": ".KQ", "TWSE": ".TW", "TPEX": ".TWO", "NSE": ".NS", "ASX": ".AX",
@@ -258,7 +260,7 @@ def achar_sinais(mundo: dict, r: Regra) -> list[tuple[str, int, float]]:
 
 def liquido(pais: str, bars: list[Bar], i: int, j: int, preco: float, juros: float) -> float:
     noites = (datetime.fromisoformat(bars[j].dia) - datetime.fromisoformat(bars[i].dia)).days
-    return preco / bars[i].o - 1 - PAISES.get(pais, CUSTO_PADRAO) - juros * noites / 365
+    return preco / bars[i].o - 1 - (PAISES.get(pais) or CUSTO_CFD.get(pais, CUSTO_PADRAO)) - juros * noites / 365
 
 
 def fazer_trades(mundo: dict, sinais: list[tuple[str, int, float]], r: Regra, juros: float = JUROS_CFD) -> list[Trade]:
@@ -395,16 +397,20 @@ def cmd_backtest(a) -> int:
         print(linha("  controle: ação sorteada, mesmo dia e saída", {k: med(rs, k) if k != "n" else int(med(rs, k)) for k in rs[0]}, {k: med(cs, k) for k in cs[0]}))
         mot = {m: sum(t.motivo == m for t in te) / max(len(te), 1) for m in ("alvo", "stop", "prazo")}
         print("  saídas no teste: " + " · ".join(f"{k} {v:.0%}" for k, v in mot.items()) + "\n")
-    if not a.csv_dir:
-        for nome, y in (("ações do mundo (ACWI)", "ACWI"), ("S&P 500 (SPY)", "SPY")):
-            b = [x for x in historico(y) if x.dia >= d2[0]]
-            pico = dd = 0.0
-            for x in b:
-                pico = max(pico, x.c)
-                dd = max(dd, 1 - x.c / pico)
-            f = b[-1].c / b[0].o
-            print(f"comprar e segurar {nome} no período de teste: {a.capital:,.0f} → {a.capital * f:,.0f} "
-                  f"({f ** (260 / len(d2)) - 1:+.1%} ao ano, queda máxima {dd:.0%})")
+    for nome, y in (("ações do mundo (ACWI)", "ACWI"), ("S&P 500 (SPY)", "SPY")):
+        try:
+            b = [x for x in historico(y) if d2[0] <= x.dia <= d2[-1]]
+        except (RuntimeError, KeyError, IndexError, TypeError):
+            b = []
+        if not b:
+            continue
+        pico = dd = 0.0
+        for x in b:
+            pico = max(pico, x.c)
+            dd = max(dd, 1 - x.c / pico)
+        f = b[-1].c / b[0].o
+        print(f"comprar e segurar {nome} no período de teste: {a.capital:,.0f} → {a.capital * f:,.0f} "
+              f"({f ** (260 / len(d2)) - 1:+.1%} ao ano, queda máxima {dd:.0%})")
     print("\nLimites: o universo são as empresas grandes de HOJE (as que quebraram não aparecem → resultado otimista); câmbio e\n"
           "dividendos fora da conta; custos e juros de CFD são estimativas. t acima de +2 sugere vantagem real; perto de 0 é sorte ou azar.")
     return 0
@@ -442,7 +448,7 @@ SUFIXO_ACAO = re.compile(r"\.(US|UK|GB|DE|FR|AU|HK|ES|IT|NL|JP|CA|CH|SE|BR)$", r
 
 def e_acao(info) -> bool:
     caminho = (getattr(info, "path", "") or "").rpartition("\\")[0]
-    if info.name.endswith("-24") or re.search(r"indic|index|etf", caminho, re.I):     # "-24" repete a mesma ação em horário estendido
+    if re.search(r"-(24|PERP)$", info.name, re.I) or re.search(r"indic|index|etf|perp", caminho, re.I):     # "-24" e "-PERP" repetem a mesma ação
         return False
     return bool(CAMINHO_ACAO.search(caminho) or SUFIXO_ACAO.search(info.name))
 
@@ -484,9 +490,17 @@ def acoes_mt5(mt5) -> list:
 
 def velas(mt5, nome: str, n: int) -> list[Bar]:
     """D1 em ordem cronológica; a última é a do pregão atual (ainda aberta) ou a do último pregão."""
-    r = mt5.copy_rates_from_pos(nome, mt5.TIMEFRAME_D1, 0, n)
+    r = None
+    for _ in range(4):                                  # na primeira vez o terminal ainda está buscando o histórico na corretora
+        r = mt5.copy_rates_from_pos(nome, mt5.TIMEFRAME_D1, 0, n)
+        if r is not None and len(r):
+            break
+        time.sleep(0.25)
+    if r is None or not len(r):
+        return []
+    vol = "real_volume" if all(x["real_volume"] > 0 for x in r) else "tick_volume"     # nunca mistura as duas medidas na mesma série
     return [Bar(datetime.fromtimestamp(int(x["time"]), timezone.utc).strftime("%Y-%m-%d"), float(x["open"]), float(x["high"]), float(x["low"]),
-                float(x["close"]), float(x["real_volume"] or x["tick_volume"])) for x in (r if r is not None else [])]
+                float(x["close"]), float(x[vol])) for x in r]
 
 
 def cmd_simbolos(a) -> int:
@@ -600,15 +614,20 @@ def gerir(mt5, r: Regra, enviar: bool, relogio: dict) -> None:
 def procurar(mt5, r: Regra) -> list[tuple[str, float, str]]:
     """(símbolo, volume relativo, dia do sinal) das ações cujo ÚLTIMO pregão fechado foi uma explosão."""
     out = []
-    for s in acoes_mt5(mt5):
+    ls, sem = acoes_mt5(mt5), 0
+    for k, s in enumerate(ls, 1):
+        if k % 100 == 0:
+            print(f"  examinando {k}/{len(ls)} ações…", end="\r", flush=True)
         if not s.visible:
             mt5.symbol_select(s.name, True)
         b = velas(mt5, s.name, 40)
+        sem += len(b) < 23
         # b[-1] pode ser o pregão em andamento ou o último já encerrado; sem saber, avalia as duas e quem decide é a entrada
         achou = [(s.name, f, b[i].dia) for i in (len(b) - 2, len(b) - 1) if i >= 21 and (f := sinal(b, i, r)) is not None]
         out += achou
         if not s.visible and not achou:
             mt5.symbol_select(s.name, False)
+    print(f"  examinadas {len(ls)} ações · {sem} sem histórico suficiente" + " " * 10, flush=True)
     return sorted(out, key=lambda x: -x[1])
 
 
