@@ -235,6 +235,8 @@ class NewFeaturesTest(unittest.TestCase):
         self.assertEqual(alerts.from_rows(mk(0.60)), [])
         self.assertEqual(alerts.from_rows(mk(0.80))[0]["nivel"], "ATENÇÃO")
         a = alerts.from_rows(mk(0.93))[0]
+        self.assertEqual((a["nivel"], a["lado"]), ("ATENÇÃO", -1))           # abertura: o gap já abre com o movimento, não é entrada
+        a = alerts.from_rows(mk(0.93, "diario"))[0]
         self.assertEqual((a["nivel"], a["lado"]), ("ALERTA", -1))
 
     def test_fomc_calendar_parser(self):
@@ -787,6 +789,19 @@ class HolidayTest(unittest.TestCase):
         self.assertNotIn("2023-11-20", cal.b3_holidays(2023))      # feriado nacional só a partir de 2024
 
 
+class ShockContextTest(unittest.TestCase):
+    def test_choque_vira_contexto(self):
+        from b3_ai import alerts
+        lead = synth_daily(seed=51)
+        tgt = synth_daily(seed=52, lead=lead, beta=1.5)
+        d = M.DailyData(tgt, {"ES": lead}, {"ES": "pct"})
+        d.fresh["ES"] = -10 * st.std(d.x["ES"][-250:])
+        out = alerts.from_shocks("WIN", "Mini Índice", d, True, {})
+        self.assertTrue(out)
+        self.assertTrue(all(x["nivel"] == "CONTEXTO" for x in out))
+        self.assertIn("NÃO É SINAL DE ENTRADA", out[0]["texto"])
+
+
 class DistantOpeningAlertTest(unittest.TestCase):
     def test_opening_days_away_is_softened_and_dated(self):
         from b3_ai import alerts
@@ -795,8 +810,8 @@ class DistantOpeningAlertTest(unittest.TestCase):
         a = alerts.from_rows({"WIN": {"nome": "Mini Índice (WIN)", "data": "2026-11-19", "prob": [row]}})[0]
         self.assertEqual(a["nivel"], "ATENÇÃO")
         self.assertIn("(seg 23/11)", a["titulo"])
-        row["nota"] = "x"
-        self.assertEqual(alerts.from_rows({"WIN": {"nome": "Mini Índice (WIN)", "data": "d", "prob": [row]}})[0]["nivel"], "ALERTA")
+        row["nota"] = "x"         # mesmo com a abertura perto, a direção do gap não é entrada: fica ATENÇÃO (sem Telegram)
+        self.assertEqual(alerts.from_rows({"WIN": {"nome": "Mini Índice (WIN)", "data": "d", "prob": [row]}})[0]["nivel"], "ATENÇÃO")
 
 
 class GooglePauseTest(unittest.TestCase):

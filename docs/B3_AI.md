@@ -352,3 +352,7 @@ O saldo entre os dois mostra quem está empurrando o preço.
 - **Candidata não confirmada:** gap forte com abertura fora da banda diária de 1,5×: 68% em 2005–2019, mas 60% em 2019–2026, contra 63% dos gaps de dentro da banda. Não entrou como regra.
 - **No painel:** o Keltner aparece no gráfico (caixa "Keltner") só como referência de preço esticado e de stop. A caixa "Avisos" marca no gráfico cada aviso com direção (▲/▼), e a tabela "Avisos do painel × o que o preço fez" mostra os pontos a favor ou contra após 15, 30 e 60 min e até agora. Os avisos contam desde que o painel foi aberto.
 - **Candidata Gap + Keltner (EM OBSERVAÇÃO):** com sinal forte, o painel verifica se a abertura ficou fora da banda diária de Keltner (média 20 ± 1,5×ATR10) do lado do gap. Antes da abertura, mostra o preço da banda; no dia, marca o caso, grava em "Gap + Keltner" e confere no fechamento (alvo no gap fechado), na tabela de conferência ao vivo, com 60% como referência. Não muda o sinal do gap.
+
+## Auditoria de dezembro de 2026
+
+Veja `docs/AUDITORIA_2026-12.md`. Resumo: os alertas de choque no exterior e a direção da abertura passaram a ser **contexto**, não entrada, porque quando aparecem o mercado já andou. O quadro Agora mostra primeiro o gap forte, depois o que está em observação e, por último, o contexto.

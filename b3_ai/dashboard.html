@@ -161,7 +161,7 @@ footer{margin-top:20px;color:var(--muted);font-size:12px}
 </header>
 <div id="alerts"></div>
 <div id="warn"></div>
-<div class="card" id="agora" style="margin-bottom:12px"><h2 style="margin-bottom:6px">Agora</h2><div class="ah" id="agoraH">—</div><ul id="agoraL" class="small"></ul></div>
+<div class="card" id="agora" style="margin-bottom:12px"><h2 style="margin-bottom:6px">Agora — melhores oportunidades</h2><div class="ah" id="agoraH">—</div><ul id="agoraL" class="small"></ul></div>
 <div class="card" id="novBox" style="margin-bottom:12px">
   <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="margin:0">🔔 Novidades <span id="novCount" class="muted" style="text-transform:none;letter-spacing:0"></span></h2><span class="sp"></span>
     <span class="small muted">Som:</span><div class="seg" id="somSeg"></div><button id="novSeen">Marcar como visto</button></div>
@@ -580,6 +580,10 @@ function renderOp(){
   g+=`<p class="muted">Placar ao vivo (operações de papel desde que o painel roda): ${pl&&pl.n?`${pl.n} operações, ${nf(pl.acerto*100,0)}% de acerto`:"nenhuma operação encerrada ainda"}${pl&&pl.pendentes?` · ${pl.pendentes} em andamento`:""}.</p>`;
   if(!G.comprovado&&G.historico)g+='<span class="chip">⚪ sem lucro comprovado no histórico atual: não gera sinal</span>';
   $("opGap").innerHTML=g+renderSaude();
+  const FX=W&&W.fluxo;
+  if(FX&&FX.sinal&&FX.sinal.lado)L.push(`🌊 Fluxo de agressão às ${esc(FX.sinal.horario)}: saldo ${FX.sinal.valor>0?"+":""}${nf(FX.sinal.valor*100,1)}% → <b class="${FX.sinal.lado>0?"up":"down"}">${FX.sinal.lado>0?"▲ compra":"▼ venda"} até o fechamento</b> <span class="fz mod">EM OBSERVAÇÃO</span>`);
+  const PX=W&&W.acoes;
+  if(PX&&PX.lado)L.push(`📊 Mini ${PX.lado>0?"acima":"abaixo"} do que as ações explicam (${nf(Math.abs(PX.diferenca_pp),2)} pp): costuma seguir ${PX.lado>0?"▲ para cima":"▼ para baixo"} até o fechamento <span class="fz mod">EM OBSERVAÇÃO</span>`);
   const hzn=S.mercado_aberto?"Fecho de hoje":"Abertura";
   $("opPrevT").textContent=S.mercado_aberto?"Fecho de hoje — fecha acima ou abaixo do preço de agora?":"Abertura — abre acima ou abaixo do último fechamento?";
   $("opPrev").innerHTML=Object.values(S.ativos).map(A=>{const R=A.prob.find(r=>r.horizonte===hzn);if(!R)return `<p class="muted">${esc(A.nome)}: sem previsão de ${esc(hzn.toLowerCase())}</p>`;
@@ -587,7 +591,7 @@ function renderOp(){
     return `<h3>${esc(A.nome)} ${fzChip(FZ)}</h3><div class="opbig" style="${FZ.k==="flat"?"filter:grayscale(1);opacity:.6":""}"><div style="background:var(--up-bg)"><span class="up small">▲ ALTA</span><b class="up">${Math.round(R.p_alta*100)}%</b></div><div style="background:var(--down-bg)"><span class="down small">▼ QUEDA</span><b class="down">${Math.round(R.p_queda*100)}%</b></div></div>
       <div class="small muted">${R.validado?"✔ validado":"⚪ não validado"}${R.oos_acerto!=null?" · acerto medido "+nf(R.oos_acerto*100,0)+"%":""}${R.oos_n?" em "+nf(R.oos_n)+" previsões":""}${R.oos_acerto_conv!=null?" · "+nf(R.oos_acerto_conv*100,0)+"% quando passa de 55/45":""}</div>`}).join("");
   const ev=((S.agenda||{}).eventos||[]).filter(e=>e.dias<=1&&(e.impacto==="alto"||e.impacto==="muito alto"));
-  const av=(S.alertas||[]).filter(a=>["BANCO CENTRAL","MOVIMENTO BRUSCO","DADO DIVULGADO","ALERTA"].includes(a.nivel));
+  const av=(S.alertas||[]).filter(a=>["BANCO CENTRAL","MOVIMENTO BRUSCO","DADO DIVULGADO","ALERTA","CONTEXTO"].includes(a.nivel));
   $("opHoje").innerHTML=renderAssuntos(S.noticias,4)+(ev.length?"<ul class='read'>"+ev.slice(0,8).map(e=>`<li><b>${esc(e.quando)}</b> ${esc(e.hora||"")} · ${esc(e.evento)} <span class="faint">(${esc(e.impacto)})</span></li>`).join("")+"</ul>":"<p class='muted'>Nenhum evento de impacto alto hoje ou amanhã.</p>")+
     (av.length?"<h3>Avisos agora</h3><ul class='read'>"+av.map(a=>`<li><b class="${cls(a.lado)}">${esc(a.nivel)}</b> · ${esc(a.titulo)}</li>`).join("")+"</ul>":"<p class='muted'>Sem choque, intervenção do Banco Central ou dado divulgado agora.</p>")+
     `<p class="muted">Ficam fora desta tela as previsões de 5 min a 1 hora, os extremos, o MACD e as médias: no teste, não tiveram vantagem. Estão no painel completo.</p>`;
@@ -653,18 +657,17 @@ function renderAgora(){
   else h=S.mercado_aberto?"Sem sinal com vantagem comprovada agora: fique de fora ou opere só o seu plano":"Pregão fechado: sem gap forte armado para a próxima abertura";
   const hzn=S.mercado_aberto?"Fecho de hoje":"Abertura";
   Object.values(S.ativos).forEach(A=>{const R=A.prob.find(r=>r.horizonte===hzn);if(!R)return;const f=forca(R),up=R.p_alta>=.5;
-    L.push(`${esc(A.nome)} — ${hzn.toLowerCase()}: `+(f.k==="flat"?`<span class="muted">${Math.round(R.p_alta*100)}% × ${Math.round(R.p_queda*100)}%, sem lado definido</span> `:
-      `<b class="${up?"up":"down"}">${up?"▲ acima":"▼ abaixo"} ${hzn==="Abertura"?"do último fechamento":"do fechamento anterior"} (${Math.round(Math.max(R.p_alta,R.p_queda)*100)}%)</b> `)+fzChip(f))});
-  const FX=W&&W.fluxo;
-  if(FX&&FX.sinal&&FX.sinal.lado)L.push(`🌊 Fluxo de agressão às ${esc(FX.sinal.horario)}: saldo ${FX.sinal.valor>0?"+":""}${nf(FX.sinal.valor*100,1)}% → <b class="${FX.sinal.lado>0?"up":"down"}">${FX.sinal.lado>0?"▲ compra":"▼ venda"} até o fechamento</b> <span class="fz mod">EM OBSERVAÇÃO</span>`);
-  const PX=W&&W.acoes;
-  if(PX&&PX.lado)L.push(`📊 Mini ${PX.lado>0?"acima":"abaixo"} do que as ações explicam (${nf(Math.abs(PX.diferenca_pp),2)} pp): costuma seguir ${PX.lado>0?"▲ para cima":"▼ para baixo"} até o fechamento <span class="fz mod">EM OBSERVAÇÃO</span>`);
+    L.push(`🌐 <span class="muted">Contexto</span> · ${esc(A.nome)} — ${hzn.toLowerCase()}: `+(f.k==="flat"?`<span class="muted">${Math.round(R.p_alta*100)}% × ${Math.round(R.p_queda*100)}%, sem lado definido</span> `:
+      `<b class="${up?"up":"down"}">${up?"▲ acima":"▼ abaixo"} ${hzn==="Abertura"?"do último fechamento":"do fechamento anterior"} (${Math.round(Math.max(R.p_alta,R.p_queda)*100)}%)</b> `)+fzChip(f)+
+      ` <span class="faint">— diz para onde ${hzn==="Abertura"?"o gap deve abrir":"o dia está indo"}, não é entrada: esse movimento já está no preço</span>`)});
+  (S.alertas||[]).filter(a=>a.nivel==="CONTEXTO").slice(0,2).forEach(a=>L.push(`🌐 <span class="muted">Contexto</span> · ${esc(a.titulo)} <span class="faint">— já está no preço; serve para não operar contra o dia</span>`));
   const nowH=new Date().toTimeString().slice(0,5);
   const ev=((S.agenda||{}).eventos||[]).filter(e=>e.dias===0&&(e.impacto==="alto"||e.impacto==="muito alto")&&(!e.hora||e.hora>=nowH));
   if(ev.length)L.push("📅 Hoje: "+ev.slice(0,3).map(e=>`<b>${esc(e.hora||"")}</b> ${esc(e.evento)}`).join(" · ")+" — perto do horário a volatilidade sobe.");
   const fresh=(S.novidades||[]).filter(n=>n.importante&&Date.now()/1000-n.ts<15*60);
   if(fresh.length)L.push(`${esc(fresh[0].icone||"🔔")} Há ${fresh.length} aviso${fresh.length>1?"s":""} importante${fresh.length>1?"s":""} nos últimos 15 min: ${esc(fresh[0].titulo)}`);
   (S.saude||[]).filter(r=>r.nivel<0).forEach(r=>L.push(`<b class="down">⚠ ${esc(r.horizonte)} (${esc(r.ativo)}) abaixo do esperado ao vivo</b>: ${esc(r.texto)}.`));
+  L.push(`<span class="faint">Ordem da auditoria: 🎯 entrada com vantagem medida (gap forte) → 📐🌊📊 em observação (conferidas ao vivo) → 🌐 contexto (não é entrada). Previsões de 5 min a 1 hora deram cara ou coroa no teste e não aparecem aqui.</span>`);
   $("agora").className="card "+tone;$("agoraH").innerHTML=h;$("agoraL").innerHTML=L.map(x=>`<li>${x}</li>`).join("");
 }
 function longGap(G){const LG=G&&G.longo;if(!LG||!LG.forte||!LG.forte.n)return"";const F=LG.forte,A=LG.ampliado||{},R=(G.forte&&G.forte.n)?G.forte:null;
@@ -756,7 +759,7 @@ function renderAlerts(){
   const OPN=["ALERTA","ESTRATÉGIA","BANCO CENTRAL","MOVIMENTO BRUSCO","DADO DIVULGADO"];
   const A=(S.alertas||[]).filter(a=>!opMode||OPN.includes(a.nivel)),L=S.limiares||{alerta:.9,atencao:.75};
   const open=new Set([...document.querySelectorAll("#alerts details[open]")].map(e=>e.dataset.k));
-  $("alerts").innerHTML=A.map(a=>`<div class="alert ${a.lado>0?"u":a.lado<0?"d":"n"} ${["ALERTA","ESTRATÉGIA","BANCO CENTRAL","MOVIMENTO BRUSCO","DADO DIVULGADO"].includes(a.nivel)?"hot":""}" role="alert"><span class="ic">${a.nivel==="ALERTA"?"🚨":a.nivel==="AGENDA"?"📅":a.nivel==="REVERSÃO"?"🔄":a.nivel==="ESTRATÉGIA"?"🎯":a.nivel==="BANCO CENTRAL"?"🏦":a.nivel==="MOVIMENTO BRUSCO"?"⚡":a.nivel==="DADO DIVULGADO"?"📊":"⚠️"}</span><details data-k="${esc(a.chave)}" ${open.has(a.chave)||a.nivel==="ESTRATÉGIA"?"open":""}><summary><b class="${a.lado>0?"up":a.lado<0?"down":""}">${esc(a.nivel)} · ${a.lado>0?"▲ ":a.lado<0?"▼ ":""}${esc(a.titulo)}</b></summary><div class="small">${esc(a.texto)}${a.lado?" Probabilidade histórica, não garantia.":""}</div></details></div>`).join("");
+  $("alerts").innerHTML=A.map(a=>`<div class="alert ${a.lado>0?"u":a.lado<0?"d":"n"} ${["ALERTA","ESTRATÉGIA","BANCO CENTRAL","MOVIMENTO BRUSCO","DADO DIVULGADO"].includes(a.nivel)?"hot":""}" role="alert"><span class="ic">${a.nivel==="ALERTA"?"🚨":a.nivel==="AGENDA"?"📅":a.nivel==="REVERSÃO"?"🔄":a.nivel==="ESTRATÉGIA"?"🎯":a.nivel==="BANCO CENTRAL"?"🏦":a.nivel==="MOVIMENTO BRUSCO"?"⚡":a.nivel==="DADO DIVULGADO"?"📊":a.nivel==="CONTEXTO"?"🌐":"⚠️"}</span><details data-k="${esc(a.chave)}" ${open.has(a.chave)||a.nivel==="ESTRATÉGIA"?"open":""}><summary><b class="${a.lado>0?"up":a.lado<0?"down":""}">${esc(a.nivel)} · ${a.lado>0?"▲ ":a.lado<0?"▼ ":""}${esc(a.titulo)}</b></summary><div class="small">${esc(a.texto)}${a.lado&&a.nivel!=="CONTEXTO"?" Probabilidade histórica, não garantia.":""}</div></details></div>`).join("");
   document.title=(A.some(a=>a.nivel==="ALERTA")?"🚨 ALERTA · ":"")+"B3 AI — Mini Índice";
   A.filter(a=>(["ALERTA","REVERSÃO","ESTRATÉGIA","BANCO CENTRAL","MOVIMENTO BRUSCO","DADO DIVULGADO"].includes(a.nivel)||(a.nivel==="AGENDA"&&a.chave.startsWith("cal|antes")))&&!seenAlerts.has(a.chave)).forEach(a=>{seenAlerts.add(a.chave)});   // som e notificação agora saem da lista de novidades
   $("btnNotif").title=`Alerta a partir de ${Math.round(L.alerta*100)}% · atenção a partir de ${Math.round(L.atencao*100)}%`+(L.telegram?" · Telegram ativo":" · Telegram não configurado");

@@ -42,8 +42,10 @@ def from_rows(ativos: dict) -> list[dict]:
             p, lado = (r["p_alta"], 1) if r["p_alta"] >= r["p_queda"] else (r["p_queda"], -1)
             lv = level(p)
             distante = "a próxima abertura é só em" in (r.get("nota") or "")
-            if distante and lv == "ALERTA":
-                lv = "ATENÇÃO"           # abertura daqui a dias: o exterior ainda vai andar, o número vai mudar
+            if lv == "ALERTA" and (distante or r.get("tipo") == "abertura"):
+                # abertura: o gap já abre com esse movimento (no leilão de pré-abertura), então acertar a direção do gap não
+                # é uma entrada; e com a abertura distante o exterior ainda vai andar. Fica como ATENÇÃO (sem Telegram).
+                lv = "ATENÇÃO"
             if not lv:
                 continue
             verbo = "ALTA" if lado > 0 else "QUEDA"
@@ -79,10 +81,15 @@ def from_shocks(key: str, nome: str, d: "M.DailyData", live: bool, cache: dict, 
         if not lv:
             continue
         verbo = "alta" if lado > 0 else "queda"
-        out.append({"nivel": lv, "lado": lado, "ativo": key, "prob": p, "horizonte": "choque no exterior",
-                    "titulo": f"{nome}: {desc} — em {p * 100:.0f}% das vezes o pregão foi de {verbo}",
+        # Auditoria (dez/2026, ~1 ano de barras de 1 hora): quando o choque aparece no meio do pregão, o mini JÁ fez quase todo o
+        # movimento (a favor em 75–100% dos casos). Do momento do aviso até o fechamento o acerto foi de 35–58%, com média
+        # negativa depois do custo: o choque EXPLICA o dia, não é entrada. Por isso vira CONTEXTO (sem Telegram, sem som forte).
+        out.append({"nivel": "CONTEXTO", "lado": lado, "ativo": key, "prob": p, "horizonte": "choque no exterior",
+                    "titulo": f"{nome}: {desc} — explica o pregão de {verbo} (em {p * 100:.0f}% dos dias assim)",
                     "texto": f"Em {ev['n']} pregões com esse choque, o {nome} fez em média {ev['dia_media']:+.2f}% no dia e "
-                             f"{ev['seguinte_media']:+.2f}% no seguinte (alta em {ev['seguinte_pct_alta'] * 100:.0f}% deles).",
+                             f"{ev['seguinte_media']:+.2f}% no seguinte (alta em {ev['seguinte_pct_alta'] * 100:.0f}% deles). "
+                             "NÃO É SINAL DE ENTRADA: quando o choque aparece, o mercado já andou quase tudo — do aviso até o "
+                             "fechamento, o acerto foi de cara ou coroa no teste de hora em hora. Use para não operar contra o dia.",
                     "chave": f"{key}|choque|{fk}|{direction}|{d.dates[-1]}"})
     return out
 

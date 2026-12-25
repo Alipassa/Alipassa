@@ -23,7 +23,7 @@ INTRA_BARS = 5000
 ES = BY_KEY["ES"].tv
 SOM_NIVEIS = ("tudo", "importantes", "desligado")
 FEED_IMPORTANTE = {"ESTRATÉGIA", "BANCO CENTRAL", "MOVIMENTO BRUSCO", "DADO DIVULGADO", "ALERTA"}
-FEED_ICONE = {"ALERTA": "🚨", "ATENÇÃO": "⚠️", "AGENDA": "📅", "REVERSÃO": "🔄", "ESTRATÉGIA": "🎯", "BANCO CENTRAL": "🏦",
+FEED_ICONE = {"CONTEXTO": "🌐", "ALERTA": "🚨", "ATENÇÃO": "⚠️", "AGENDA": "📅", "REVERSÃO": "🔄", "ESTRATÉGIA": "🎯", "BANCO CENTRAL": "🏦",
               "MOVIMENTO BRUSCO": "⚡", "DADO DIVULGADO": "📊", "NOTÍCIA": "📰"}
 WEEKDAYS = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
 
@@ -1095,7 +1095,7 @@ class Engine:
                            "texto": f"Detectado às {brt(ev['ts']).strftime('%H:%M:%S')} pelo preço do MetaTrader.{antes} Pode ser intervenção do "
                                     "Banco Central, notícia ou ordem grande. Nenhuma ordem é enviada; o evento foi registrado para medir o que acontece depois.",
                            "chave": ev["chave"]})
-        prio = {"BANCO CENTRAL": 0, "MOVIMENTO BRUSCO": 0, "DADO DIVULGADO": 0, "ESTRATÉGIA": 1, "ALERTA": 2, "AGENDA": 3}
+        prio = {"ESTRATÉGIA": 0, "BANCO CENTRAL": 1, "MOVIMENTO BRUSCO": 1, "DADO DIVULGADO": 1, "ALERTA": 2, "AGENDA": 3, "CONTEXTO": 5}
         al.sort(key=lambda x: (prio.get(x["nivel"], 4), -x["prob"]))
         state["bc_eventos"] = self.mem.bc_events(15)
         state["bc_resumo"] = bc_watch.summary(self.mem.bc_events(500))
