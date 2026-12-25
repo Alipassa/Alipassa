@@ -7,3 +7,6 @@ __pycache__/
 *.sqlite
 .env
 dados/cache_oos/
+dados/cache_acoes/
+dados/acoes_mt5/
+dados/acoes_diario.csv

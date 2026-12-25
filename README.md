@@ -17,6 +17,23 @@ reais, Fed, inflação, geopolítica, fluxo, COT, opções, sentimento, técnico
 
 Python 3.10+, sem dependências externas.
 
+## Ações do mundo (`acoes_mundo.py`)
+
+Programa separado do motor acima, em arquivo único: varre 17 bolsas, acha ações explodindo (alta ≥ 5 %, volume ≥ 2×, máxima de 20 dias), compra na
+abertura seguinte e vende no alvo, no stop ou no prazo. Opera **somente em conta demo** do MT5.
+
+```bash
+python acoes_mundo.py scan                 # o que está explodindo agora
+python acoes_mundo.py backtest             # treino × teste × ação sorteada (preços do Yahoo)
+python acoes_mundo.py operar               # ensaio; com --enviar manda as ordens na demo
+```
+
+No Windows: `scripts/acoes_testar.bat` (baixa o histórico da corretora e testa) e `scripts/acoes_demo.bat` (opera na demo).
+
+**Resultado em 25/12/2026** (1.004 ações; teste de 26/12/2022 a 25/12/2026, com custos e juros de CFD estimados): com alvo de 7,5 %, +0,06 % por
+operação contra +0,01 % de uma ação sorteada no mesmo dia (t = +0,2). **Não há vantagem demonstrada**; comprar e segurar o S&P 500 rendeu mais.
+O universo são as empresas grandes de hoje, o que deixa o resultado otimista.
+
 ## 4.0 — MARKET AI ENGINE
 
 > "Analisar vários mercados simultaneamente e operar somente aquele que apresentar a melhor vantagem estatística disponível
