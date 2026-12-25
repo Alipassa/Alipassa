@@ -1,0 +1,9 @@
+criado_utc,origem,ativo,direcao,prazo,confianca,ja_andou,motivo,fonte
+2026-12-25T23:42:04+00:00,radar,RIO.L,COMPRA,5,50,-0.5%,FMG.AX +5.9% em 2026-12-24; esperado 1.6%,mapa líder-afetado
+2026-12-25T23:42:04+00:00,radar,RIO.AX,COMPRA,5,50,+0.3%,FMG.AX +5.9% em 2026-12-24; esperado 2.5%,mapa líder-afetado
+2026-12-25T23:42:37+00:00,claude,ASML,VENDA,20,56,"-3.7% em 5 pregoes (AMAT -9%, LRCX -10%)","Lei de chips dos EUA, que Trump disse que vai assinar, pressiona Holanda e Japao a restringir equipamentos; ASML caiu bem menos que as rivais americanas",koreatimes.co.kr 25/12/2026; cryptopolitan.com
+2026-12-25T23:42:37+00:00,claude,IMB.L,COMPRA,20,60,+5.9% em 5 pregoes; falta 4.3% ate a oferta,Oferta final de 4000p em dinheiro contra preco de 3835p e conselho inclinado a apoiar; risco: negocio cair e a acao devolver cerca de 10%,Reuters/Quartz/BBC 23-24/12/2026
+2026-12-25T23:42:37+00:00,claude,ANTO.L,COMPRA,20,54,+0.5% em 5 pregoes (FTSE +3.2%),"Chile prolongou a parada da mina Los Bronces, da concorrente Anglo American: menos cobre no mercado favorece as outras produtoras",Yahoo Finance/Investing.com 23/12/2026
+2026-12-25T23:42:37+00:00,claude,PLS.AX,VENDA,5,53,+9.7% em 5 pregoes,"Zimbabue pode adiar a proibicao de exportar litio: mais oferta do que se esperava, e a acao vem de alta",Mining.com 24/12/2026
+2026-12-25T23:42:37+00:00,claude,LYC.AX,COMPRA,20,52,+7.9% em 5 pregoes,"China avalia restringir terras raras em resposta a lei de chips; contra: parte ja esta no preco, tregua prorrogada e troca de CEO",Reuters 24/12/2026
+2026-12-25T23:42:37+00:00,claude,EZJ.L,COMPRA,5,52,0.0% em 5 pregoes; petroleo -4% em 2 dias,Petroleo recuou com menor temor sobre o Ira e a aerea ainda nao acompanhou,CNBC/OilPrice 24/12/2026

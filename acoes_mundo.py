@@ -177,10 +177,10 @@ def cambio(moeda: str) -> float:
     return mult / float(p["chart"]["result"][0]["meta"]["regularMarketPrice"])
 
 
-def historico(yahoo: str, anos: int = 10) -> list[Bar]:
+def historico(yahoo: str, anos: int = 10, validade: float = 7 * 86400) -> list[Bar]:
     os.makedirs(CACHE, exist_ok=True)
     arq = os.path.join(CACHE, re.sub(r"[^\w.-]", "_", yahoo) + f"_{anos}y.json")
-    if os.path.exists(arq) and time.time() - os.path.getmtime(arq) < 7 * 86400:
+    if os.path.exists(arq) and time.time() - os.path.getmtime(arq) < validade:
         with open(arq, encoding="utf-8") as f:
             return [Bar(*x) for x in json.load(f)]
     p = http_json(f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(yahoo)}?range={anos}y&interval=1d")

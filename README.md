@@ -34,6 +34,12 @@ No Windows: `scripts/acoes_testar.bat` (baixa o histórico da corretora e testa)
 operação contra +0,01 % de uma ação sorteada no mesmo dia (t = +0,2). **Não há vantagem demonstrada**; comprar e segurar o S&P 500 rendeu mais.
 O universo são as empresas grandes de hoje, o que deixa o resultado otimista.
 
+### Notícias (`noticias_mundo.py`) — não envia ordens
+
+`radar` acha líderes que deram um salto, mostra a notícia e lista os afetados que ainda não andaram; `avaliar` confere o diário `dados/previsoes.csv`;
+`testar` mede a ideia em 10 anos. Resultado em 25/12/2026, afetados ainda parados, 5 pregões, além do índice e antes de custos: +0,87 % até 2022 e
+**+0,04 % de 2023 em diante**. A vantagem não se manteve, por isso o módulo só registra.
+
 ## 4.0 — MARKET AI ENGINE
 
 > "Analisar vários mercados simultaneamente e operar somente aquele que apresentar a melhor vantagem estatística disponível
