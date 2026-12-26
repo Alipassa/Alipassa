@@ -53,6 +53,27 @@ Futuro do ouro (GC=F, Yahoo), H1, ago/2024 a dez/2026, risco de 0,5 %, custo de 
 | Maior sequência de perdas | 11 |
 | Até set/2025 · desde out/2025 | +13,6 % · +9,1 % |
 
+### Correção: em um período mais longo a vantagem não se confirmou
+
+A mesma regra foi depois testada em ouro tokenizado (PAXGUSDT, Binance, sem fins de semana), que cobre anos fora do teste acima:
+
+| Período | Operações | Fator de lucro | Retorno | Pior queda |
+| --- | --- | --- | --- | --- |
+| jan/2021 a jul/2024 | 985 | 0,85 | −16,9 % | 19,6 % |
+| ago/2024 a nov/2026 | 640 | 1,20 | +17,6 % | 8,8 % |
+| Período inteiro | 1.626 | 1,00 | −1,7 % | 20,1 % |
+
+O lucro está concentrado na fase recente, de ouro com movimentos longos. O PAXG de 2021 a 2024 tinha preço mais ruidoso que o ouro,
+o que piora o resultado; o teste de 5 anos com ticks reais da corretora é o que decide. **Não use dinheiro real.**
+
+## Experimento em M5 (só demo)
+
+Mais operações (cerca de 6 por dia), sem vantagem comprovada. Parâmetros: `InpTF` = M5, `InpFast` = 20, `InpSlow` = 50, `InpStopAtr` = 8,
+`InpEntryMin` = 10. No XAUUSDT (dez/2025 a nov/2026), com risco de 0,5 %: +9,7 % com custo de US$ 0,30 e +4,5 % com US$ 0,50, com queda
+de 19 % a 21 %. Na prática o freio de 10 % pararia o robô antes. Vinte perdas seguidas aconteceram.
+
+## Observação sobre o primeiro teste
+
 **Não é prova de lucro futuro.** São só 2,4 anos, e escolher a melhor entre 9 regras tem cerca de 8 % de chance de parecer tão bom
 por sorte. No diário, em 26 anos, a mesma regra comprando e vendendo não deu lucro. Dados de futuro também diferem do XAUUSD da corretora.
 
