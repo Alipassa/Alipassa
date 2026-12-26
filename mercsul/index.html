@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mercsul (demonstração)</title>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mercsul (demonstração)</title><meta name="claude:search" content="Demonstração, sem valor real, de uma moeda digital chamada Mercsul, cotada por uma cesta de cinco moedas sul-americanas. A pessoa muda o peso de cada moeda, vê o gráfico em dólar e converte valores. Simulador de cesta de moedas e câmbio, em português.">
 <style>
 :root{color-scheme:light;--bg:#f5f5f3;--surface-1:#fff;--ink:#191919;--ink2:#5f5f5f;--line:#e2e2df;--s1:#257de0;--s2:#f47230;--warn:#fff3d6;--warnink:#5b4200}
-@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101010;--surface-1:#191919;--ink:#efefef;--ink2:#a5a5a5;--line:#333;--s1:#338ced;--s2:#e76624;--warn:#3a2f12;--warnink:#f5dfa6}}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101010;--surface-1:#191919;--ink:#efefef;--ink2:#a5a5a5;--line:#333;--s1:#338ced;--s2:#e76624;--warn:#3a2f12;--warnink:#f5dfa6}}:root[data-theme=light]{color-scheme:light;--bg:#f5f5f3;--surface-1:#fff;--ink:#191919;--ink2:#5f5f5f;--line:#e2e2df;--s1:#257de0;--s2:#f47230;--warn:#fff3d6;--warnink:#5b4200}:root[data-theme=dark]{color-scheme:dark;--bg:#101010;--surface-1:#191919;--ink:#efefef;--ink2:#a5a5a5;--line:#333;--s1:#338ced;--s2:#e76624;--warn:#3a2f12;--warnink:#f5dfa6}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
 .w{max-width:960px;margin:0 auto;padding:24px 16px 48px}.aviso{background:var(--warn);color:var(--warnink);padding:10px 16px;text-align:center;font-size:14px}
 h1{font-size:28px;margin:0}h2{font-size:18px;margin:0 0 12px}p{margin:4px 0 0}.m{color:var(--ink2);font-size:14px}
@@ -45,5 +45,6 @@ let a=y(S[n-1]),d=y(B[n-1]);if(Math.abs(a-d)<14){const m=(a+d)/2,q=a<d?-7:7;a=m+
 const h=ad('line',{y1:8,y2:H-b,stroke:'var(--ink2)',visibility:'hidden'}),t=el('div');t.className='tt';t.hidden=true;
 const mv=e=>{const R=s.getBoundingClientRect(),i=Math.max(0,Math.min(n-1,Math.round(((e.clientX-R.left)*X/R.width-l)/(X-l-r)*(n-1))));h.setAttribute('x1',x(i));h.setAttribute('x2',x(i));h.setAttribute('visibility','visible');t.hidden=false;t.replaceChildren(el('div',dt(FX.t[i])),...[['Mercsul',S,'--s1'],['Real',B,'--s2']].map(([m,z,k])=>{const o=el('div'),j=el('i');j.style.background=`var(${k})`;o.append(j,el('b',f(z[i],1)),' '+m);return o}));const px=x(i)*R.width/X;t.style.left=(px>R.width/2?px-t.offsetWidth-10:px+10)+'px'};
 s.addEventListener('pointermove',mv);s.addEventListener('pointerdown',mv);s.addEventListener('pointerleave',()=>{h.setAttribute('visibility','hidden');t.hidden=true});c.replaceChildren(s,t)}
-document.querySelectorAll('.d0').forEach(e=>e.textContent=dt(FX.t[0]));$('d1').textContent=dt(FX.t[n-1]);addEventListener('resize',chart);draw();
+document.querySelectorAll('.d0').forEach(e=>e.textContent=dt(FX.t[0]));$('d1').textContent=dt(FX.t[n-1]);addEventListener('resize',chart);
+const hot=window.claude?.hot,start=d=>{if(Array.isArray(d?.W)&&d.W.length===5)W=d.W.map(Number);if(d?.q!==undefined)$('q').value=d.q;draw()};hot?.snapshot?.(()=>({W,q:$('q').value}));hot?.ready?hot.ready(start):start(hot?.data??{});
 </script></body></html>
