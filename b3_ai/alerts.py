@@ -42,6 +42,8 @@ def from_rows(ativos: dict) -> list[dict]:
             p, lado = (r["p_alta"], 1) if r["p_alta"] >= r["p_queda"] else (r["p_queda"], -1)
             lv = level(p)
             distante = "a próxima abertura é só em" in (r.get("nota") or "")
+            if lv == "ALERTA" and not r.get("validado"):
+                lv = "ATENÇÃO"           # 🚨 ALERTA (Telegram, som forte) só para previsão validada fora da amostra
             if lv == "ALERTA" and (distante or r.get("tipo") == "abertura"):
                 # abertura: o gap já abre com esse movimento (no leilão de pré-abertura), então acertar a direção do gap não
                 # é uma entrada; e com a abertura distante o exterior ainda vai andar. Fica como ATENÇÃO (sem Telegram).

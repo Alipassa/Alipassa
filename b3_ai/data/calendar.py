@@ -64,6 +64,22 @@ def is_b3_day(d: date) -> bool:
     return d.weekday() < 5 and d.isoformat() not in b3_holidays(d.year)
 
 
+def us_dst(d: "date | str") -> bool:
+    """Horário de verão dos EUA: do 2º domingo de março ao 1º domingo de novembro (regra desde 2007).
+    Feito à mão porque o Python no Windows não traz a base de fusos (zoneinfo precisa do pacote tzdata)."""
+    d = date.fromisoformat(d) if isinstance(d, str) else d
+    mar1, nov1 = date(d.year, 3, 1), date(d.year, 11, 1)
+    start = mar1 + timedelta(days=(6 - mar1.weekday()) % 7 + 7)       # 2º domingo de março
+    end = nov1 + timedelta(days=(6 - nov1.weekday()) % 7)             # 1º domingo de novembro
+    return start <= d < end
+
+
+def us_to_brt(d: "date | str", hour: int, minute: int = 0) -> str:
+    """Hora de Nova York → hora de Brasília (sem horário de verão desde 2019): +1 h no verão americano, +2 h no inverno."""
+    h = hour + (1 if us_dst(d) else 2)
+    return f"{h:02d}:{minute:02d}"
+
+
 def is_holiday_eve(d: date) -> bool:
     """Véspera de feriado: o próximo pregão depois de `d` não é o dia útil seguinte normal (pula um feriado, além do fim de semana)."""
     n = d + timedelta(days=1)
@@ -150,7 +166,7 @@ def build(data_dir: str, horizon_days: int = 60) -> dict:
             if f["data"] < today.isoformat():
                 past.append(f["data"])
             elif f["data"] <= limit:
-                events.append({"data": f["data"], "hora": "≈16:00", "pais": "EUA", "tipo": "fomc", "impacto": "muito alto",
+                events.append({"data": f["data"], "hora": "≈" + us_to_brt(f["data"], 14, 0), "pais": "EUA", "tipo": "fomc", "impacto": "muito alto",
                                "evento": "Decisão de juros dos EUA (Fed/FOMC)" + (" + projeções econômicas" if f["projecoes"] else ""),
                                "porque": WHY["fomc"], "fonte": "Federal Reserve", "estimada": False})
     except DataError as e:
@@ -164,7 +180,7 @@ def build(data_dir: str, horizon_days: int = 60) -> dict:
         errors.append(f"agenda do Copom: {e}")
     for d in first_fridays(today):
         if d <= limit:
-            events.append({"data": d, "hora": "10:30", "pais": "EUA", "tipo": "payroll", "impacto": "alto",
+            events.append({"data": d, "hora": us_to_brt(d, 8, 30), "pais": "EUA", "tipo": "payroll", "impacto": "alto",
                            "evento": "Payroll — emprego dos EUA", "porque": WHY["payroll"],
                            "fonte": "regra da 1ª sexta-feira (confira a data oficial)", "estimada": True})
     events += [e for e in load_manual(data_dir) if today.isoformat() <= e["data"] <= limit]

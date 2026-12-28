@@ -236,7 +236,10 @@ class NewFeaturesTest(unittest.TestCase):
         self.assertEqual(alerts.from_rows(mk(0.80))[0]["nivel"], "ATENÇÃO")
         a = alerts.from_rows(mk(0.93))[0]
         self.assertEqual((a["nivel"], a["lado"]), ("ATENÇÃO", -1))           # abertura: o gap já abre com o movimento, não é entrada
-        a = alerts.from_rows(mk(0.93, "diario"))[0]
+        row = mk(0.93, "diario")
+        self.assertEqual(alerts.from_rows(row)[0]["nivel"], "ATENÇÃO")        # sem validação fora da amostra: nunca 🚨
+        row["WIN"]["prob"][0]["validado"] = True
+        a = alerts.from_rows(row)[0]
         self.assertEqual((a["nivel"], a["lado"]), ("ALERTA", -1))
 
     def test_fomc_calendar_parser(self):
@@ -1125,6 +1128,107 @@ class FakeMT5Ticks:
             rows.append((t + 1, (t + 1) * 1000, p - 5 if not self.flags else p, 1, 1.0, 64 if self.flags else 0, p - 5, p))
         return self.np.array(rows, dtype=[("time", "i8"), ("time_msc", "i8"), ("last", "f8"), ("volume", "u8"), ("volume_real", "f8"),
                                           ("flags", "u4"), ("bid", "f8"), ("ask", "f8")])
+
+
+class AuditoriaCriticosTest(unittest.TestCase):
+    """Regressão dos 7 críticos e do horário de verão apontados na revisão de dezembro/2026."""
+
+    class _Tick:
+        def __init__(self, t):
+            self.time, self.last, self.bid, self.ask = t, 170000.0, 0.0, 0.0
+
+    class _MT5:
+        def __init__(self, tick_time):
+            self.tick_time = tick_time
+
+        def symbol_info_tick(self, sym):
+            return AuditoriaCriticosTest._Tick(self.tick_time)
+
+    @staticmethod
+    def _ts(y, mo, d, h, mi=0):
+        from datetime import datetime, timezone
+        return datetime(y, mo, d, h + 3, mi, tzinfo=timezone.utc).timestamp()      # hora de Brasília → UTC
+
+    def _feed(self, tick_brt_ts):
+        from b3_ai.data import mt5
+        f = mt5.MT5Feed(mt5=self._MT5(tick_brt_ts - 3 * 3600), env={})       # servidor em horário de Brasília
+        f.symbols = {"WIN": "WIN@"}
+        return f
+
+    def test_1_fuso_nao_e_medido_com_tick_velho(self):
+        now = self._ts(2026, 12, 28, 19, 30)                 # 1 h depois do último negócio (18h30), pregão fechado
+        f = self._feed(self._ts(2026, 12, 28, 18, 30))
+        self.assertEqual(f._server_offset(now), -3.0)         # antes: −4 (barras deslocadas 1 h o dia todo)
+        now = self._ts(2026, 12, 29, 11, 0)                   # pregão aberto, negócio de 20 s
+        f = self._feed(now - 20)
+        self.assertEqual(f._server_offset(now), -3.0)
+        f2 = self._feed(now - 40 * 60)                        # pregão aberto mas tick de 40 min: não mede, fica no padrão
+        self.assertEqual(f2._server_offset(now), -3.0)
+
+    def test_2_metatrader_parado_nao_e_tempo_real(self):
+        from b3_ai import engine
+        now = self._ts(2026, 12, 29, 11, 0)
+        self.assertIn("PARADO", engine.staleness(now, True, True, now - 600, now - 900))
+        self.assertEqual(engine.staleness(now, True, True, now - 20, now - 200), "")
+        self.assertEqual(engine.staleness(now, False, True, now - 9000, now - 9000), "")      # pregão fechado: normal
+        self.assertIn("PARADA", engine.staleness(now, True, False, None, now - 3600, 900))   # fonte pública parada
+        self.assertEqual(engine.staleness(now, True, False, None, now - 900 - 300, 900), "")
+
+    def test_3_serie_velha_reaproveitada_aparece_atrasada(self):
+        from b3_ai import engine
+        e = engine.Engine.__new__(engine.Engine)
+        e._tv_seen = {}
+        h = {("A", "1D"): [1], ("B", "1D"): [2]}
+        d = {}
+        engine.Engine._age_series(e, h, {("A", "1D")}, d, 10_000.0)
+        e._tv_seen[("B", "1D")] = 10_000.0 - 3 * 3600         # B não veio nesta leitura e tem 3 h
+        d = {}
+        engine.Engine._age_series(e, h, {("A", "1D")}, d, 10_000.0)
+        self.assertEqual(d.get("B"), 3 * 3600)                # entra como atrasada (não mais "tempo real")
+        self.assertNotIn("A", d)
+
+    def test_4_barra_em_formacao_fica_fora_do_modelo(self):
+        from b3_ai import engine
+        now = 1_000_000.0
+        bars = [(now - 900 - 300 * i, 1, 1, 1, 1) for i in range(5)][::-1] + [(now - 120, 1, 1, 1, 1)]
+        self.assertEqual(len(engine.closed_bars(bars, 5, now)), 5)             # a de 2 min atrás ainda está aberta
+        self.assertEqual(len(engine.closed_bars(bars, 5, now + 400)), 6)       # depois de fechar, entra
+        self.assertEqual(len(engine.closed_bars(bars, 5, now, delay_s=900)), 4)   # feed atrasado 15 min
+
+    def test_5_exterior_nao_cria_alerta_sozinho(self):
+        from b3_ai import engine
+        e = engine.Engine.__new__(engine.Engine)
+        model = {"eval": {"k": 0.3, "n": 500, "hit": 0.56, "skill": 0.01, "hit_conv": None, "n_conv": 0}, "n_train": 1000}
+        orig = engine.M.apply_model
+        engine.M.apply_model = lambda m, r: {"p_up": 0.55, "base": 0.5, "p_raw": 0.55, "drivers": []}
+        try:
+            r = engine.Engine._prob_row(e, "Diário", "diario", model, [0.0], 0.01, 100.0, "x", shift=0.03)
+        finally:
+            engine.M.apply_model = orig
+        self.assertLessEqual(r["p_alta"], 0.70)                # antes: até 97 % (ALERTA)
+        self.assertFalse(r["validado"])
+
+    def test_6_gap_historico_sem_a_sessao_de_hoje(self):
+        src = open(__import__("b3_ai.engine", fromlist=["x"]).__file__, encoding="utf-8").read()
+        self.assertIn("done15 = [b for b in bars15 if brt(b[0]).strftime(\"%Y-%m-%d\") < hoje] if is_open else bars15", src)
+
+    def test_7_abertura_encolhida(self):
+        from b3_ai import engine
+        b = {"n": 82, "acerto": 0.963, "n2": 39, "acerto2": 0.949}
+        p = engine.open_hit(b, {"acerto": 0.81, "n": 206})
+        self.assertLess(p, 0.85)
+        self.assertGreater(p, 0.75)
+        self.assertAlmostEqual(engine.open_hit({"n": 3, "acerto": 1.0, "n2": 1, "acerto2": 1.0}, {}), (3 + 10) / 23)
+
+    def test_horario_de_verao_eua(self):
+        from b3_ai.data import calendar as cal
+        self.assertEqual(cal.us_to_brt("2027-01-08", 8, 30), "10:30")      # payroll no inverno americano
+        self.assertEqual(cal.us_to_brt("2027-07-02", 8, 30), "09:30")      # no verão americano: 1 h antes
+        self.assertEqual(cal.us_to_brt("2027-06-16", 14), "15:00")         # FOMC no verão
+        self.assertEqual(cal.us_to_brt("2027-12-15", 14), "16:00")
+        self.assertTrue(cal.us_dst("2027-03-14"))
+        self.assertFalse(cal.us_dst("2027-03-13"))
+        self.assertFalse(cal.us_dst("2027-11-07"))
 
 
 class KeltnerTest(unittest.TestCase):

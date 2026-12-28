@@ -28,6 +28,53 @@ FEED_ICONE = {"CONTEXTO": "🌐", "ALERTA": "🚨", "ATENÇÃO": "⚠️", "AGEN
 WEEKDAYS = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
 
 
+SHIFT_MIN, SHIFT_MAX = 0.30, 0.70
+
+
+def open_hit(b: dict, est: dict, k: float = 20.0) -> float:
+    """Acerto da direção da abertura para a faixa de movimento do exterior, sem otimismo de amostra:
+    usa a 2ª metade (fora da amostra) quando ela tem casos, senão o histórico todo, e encolhe para 50 % como se
+    houvesse `k` casos a mais de cara ou coroa (faixas com poucos casos ficam perto de 50 %)."""
+    if (b.get("n2") or 0) >= 15 and b.get("acerto2") is not None:
+        h, n = b["acerto2"], b["n2"]
+    elif (b.get("n") or 0) >= 1 and b.get("acerto") is not None:
+        h, n = b["acerto"], b["n"]
+    else:
+        h, n = est.get("acerto") or 0.5, est.get("n") or 0
+    return (h * n + 0.5 * k) / (n + k)
+
+
+def staleness(now: float, session_open: bool, mt5: bool, tick_ts: Optional[float], last5_ts: Optional[float],
+              delay_s: float = 0.0) -> str:
+    """Dado congelado com o pregão aberto pelo relógio: devolve o aviso (vazio = dado fresco ou pregão fechado).
+    MetaTrader: último negócio com mais de 3 min. Fonte pública: barra de 5 min mais velha que o atraso normal + 20 min."""
+    if not session_open:
+        return ""
+    if mt5:
+        ref = tick_ts or ((last5_ts + 300) if last5_ts else None)
+        age = now - ref if ref else None
+        if age is None or age > 180:
+            quando = f" chegou há {age / 60:.0f} min ({brt(ref).strftime('%H:%M')})" if age is not None else " não chegou"
+            return (f"MetaTrader PARADO: o último negócio do mini índice{quando}, com o pregão aberto. Preço, gráfico e sinais "
+                    "estão CONGELADOS — confira a conexão do terminal antes de operar.")
+        return ""
+    age = now - (last5_ts + 300) - delay_s if last5_ts else None
+    if age is None or age > 20 * 60:
+        return ("Fonte pública PARADA: o mini índice não atualiza há " + (f"{(age + delay_s) / 60:.0f} min" if age is not None else "muito tempo")
+                + " com o pregão aberto. Os números do painel estão velhos.")
+    return ""
+
+
+def closed_bars(bars: list[tuple], tf_min: int, now: float, delay_s: float = 0.0) -> list[tuple]:
+    """Só as barras já FECHADAS: os modelos foram validados com barras completas, então a barra em formação (ou a última
+    barra de um feed atrasado, que ainda está se formando no atraso) não entra no sinal nem na previsão."""
+    end = now - delay_s
+    i = len(bars)
+    while i and bars[i - 1][0] + tf_min * 60 > end:
+        i -= 1
+    return bars[:i] if i < len(bars) else bars
+
+
 def bars5_ok(b: list[tuple]) -> bool:
     return len(b) > 10
 
@@ -60,6 +107,8 @@ class Engine:
         self._tv_cache: tuple[float, dict, dict] = (0.0, {}, {})
         self._tv_try, self._tv_fails, self._mt5_ok = 0.0, 0, False
         self.rt: dict = {}            # dados em tempo real do MetaTrader no ciclo atual (vazio = feed público)
+        self.parado = ""              # aviso de dado congelado com o pregão aberto (vazio = dado fresco)
+        self._tv_seen: dict = {}      # (símbolo, tf) → hora da última leitura boa de cada série pública
         self.data_dir = data_dir
         self._agenda_cache: tuple[float, dict] = (0.0, {})
         self._open_cache: tuple[float, dict] = (0.0, {})
@@ -132,11 +181,13 @@ class Engine:
             if not skip_targets and (TARGETS["WIN"].tv, "1D") not in h:
                 raise DataError("histórico do WIN não veio")
             missing = sorted({s_ for s_, tf, _ in reqs if (s_, tf) not in h})
+            fetched = set(h)
             if cached:                                   # série que faltou nesta leitura: mantém a anterior
                 for key, bars in cached.items():
                     h.setdefault(key, bars)
             elif missing:
                 notes.append("sem histórico: " + ", ".join(missing))
+            self._age_series(h, fetched, d, now)
             self._tv_cache, self._tv_fails, self.delays = (now, h, d), 0, d
             return dict(h), notes
         except DataError as e:
@@ -158,6 +209,17 @@ class Engine:
         if (TARGETS["WIN"].tv, "1D") not in h and not skip_targets:
             raise DataError("; ".join(notes[-3:]) or "sem dados de mercado")
         return h, notes
+
+    def _age_series(self, h: dict, fetched: set, delays: dict, now: float) -> None:
+        """Cada série guarda a hora da última leitura BOA. Uma série reaproveitada (não veio nesta leitura) não ganha o
+        carimbo novo: com mais de 20 min, entra em `delays` com a idade real e o painel a mostra como atrasada."""
+        for key in h:
+            if key in fetched:
+                self._tv_seen[key] = now
+                continue
+            age = now - self._tv_seen.get(key, now)
+            if age > 20 * 60:
+                delays[key[0]] = max(int(delays.get(key[0]) or 0), int(age))
 
     def _news(self) -> tuple[Optional[dict], list[str]]:
         """Notícias: devolve na hora a última leitura e, se ela tem mais de 30 min, dispara a busca em segundo plano (as
@@ -264,8 +326,8 @@ class Engine:
             return None
         x = OPEN_LEADER[k][1] * (lb[-1][4] / a - 1)
         b = next((i for i in est["bins"] if abs(x) < i["ate"] * est["sd"]), est["bins"][-1])
-        hit = b["acerto"] if b["n"] >= 25 and b["acerto"] is not None else est["acerto"]
-        p = 0.5 if x == 0 else st.clamp(hit if x > 0 else 1 - hit, 0.03, 0.97)
+        hit = open_hit(b, est)
+        p = 0.5 if x == 0 else st.clamp(hit if x > 0 else 1 - hit, 0.05, 0.95)
         gap = est["beta"] * x
         dv = est.get("devolve")
         nota = f"{OPEN_LEADER[k][2]} {x * 100:+.2f}% desde o fechamento da B3 → gap esperado {gap * 100:+.2f}%. É a direção da ABERTURA, não do pregão"
@@ -276,7 +338,8 @@ class Engine:
                "motivos": [], "faixas": M.bands(p, est["gap_sd"]), "sigma_pct": est["gap_sd"] * 100,
                "faixa_min": close_px * (1 + gap - est["gap_sd"]), "faixa_max": close_px * (1 + gap + est["gap_sd"]), "ref": close_px,
                "validado": bool(b["n"] >= 25 and (b["acerto2"] or 0) > 0.6), "nota": nota, "ajuste_exterior": gap * 100,
-               "confianca": f"frequência histórica: abertura acompanhou o exterior em {hit * 100:.0f}% de {b['n']} casos desse tamanho"}
+               "confianca": f"estimativa conservadora: ~{hit * 100:.0f}% (frequência fora da amostra em {b.get('n2') or b['n']} casos desse "
+                            "tamanho, puxada para 50% enquanto há poucos casos)"}
         row["sinal"] = "ABERTURA EM ALTA" if p >= 0.55 else "ABERTURA EM QUEDA" if p <= 0.45 else "ABERTURA INDEFINIDA"
         return row
 
@@ -401,10 +464,13 @@ class Engine:
         cada ocorrência na memória (operação de papel), conferida no fechamento."""
         cache = self._daily_cache.setdefault("gap", {})
         if k not in cache:
+            # só pregões COMPLETOS: com o pregão aberto, a sessão de hoje (ainda pela metade) ficaria no resultado histórico
+            hoje = brt(time.time()).strftime("%Y-%m-%d")
+            done15 = [b for b in bars15 if brt(b[0]).strftime("%Y-%m-%d") < hoje] if is_open else bars15
             try:
-                sk = simulate.skip_for(k, bars15)
-                cache[k] = {"todos": simulate.summarize("devolução de gap grande", k, simulate.gap_fade(bars15, skip=sk)),
-                            "tiers": simulate.gap_tiers(k, simulate.gap_trades(bars15, skip=sk))}
+                sk = simulate.skip_for(k, done15)
+                cache[k] = {"todos": simulate.summarize("devolução de gap grande", k, simulate.gap_fade(done15, skip=sk)),
+                            "tiers": simulate.gap_tiers(k, simulate.gap_trades(done15, skip=sk))}
             except Exception:  # noqa: BLE001
                 cache[k] = {"todos": {"n": 0}, "tiers": {}}
             try:                        # histórico longo (diário, até ~21 anos): mostra se a vantagem é de sempre ou só recente
@@ -530,6 +596,8 @@ class Engine:
                                                              "; os que faltam são papéis sem negócio no último pregão, mostrados com o último dado público."))
             else:
                 acoes = " Tabela de ações da B3 com ~15 min de atraso."
+            if self.parado:
+                return "WIN e WDO pelo MetaTrader 5, mas o terminal PAROU de mandar negócios: dados congelados. " + intl + acoes
             return "WIN e WDO em TEMPO REAL pelo MetaTrader 5 (" + ", ".join(self.rt["simbolos"].values()) + "). " + intl + acoes
         return "WIN, WDO e ações da B3 com ~15 min de atraso (use o MetaTrader 5 para tempo real). " + intl
 
@@ -780,7 +848,9 @@ class Engine:
         ap = M.apply_model(model, row)
         p = ap["p_up"]
         if shift and sigma:
-            p = st.clamp(st.phi(st.phi_inv(p) + shift / sigma), 0.03, 0.97)   # informação nova do exterior desloca a média
+            # informação nova do exterior desloca a média — mas esse deslocamento NUNCA foi validado fora da amostra junto com
+            # o modelo: fica limitado a 30–70 % (nunca vira ALERTA nem ATENÇÃO sozinho) e a linha deixa de contar como validada
+            p = st.clamp(st.phi(st.phi_inv(p) + shift / sigma), min(p, SHIFT_MIN), max(p, SHIFT_MAX))
         ev = model["eval"]
         out = {"horizonte": name, "tipo": kind, "alvo": alvo, "p_alta": p, "p_queda": 1 - p, "base": ap["base"],
                "p_modelo": ap["p_raw"], "k": ev["k"], "oos_n": ev["n"], "oos_acerto": ev["hit"], "oos_skill": ev["skill"],
@@ -793,7 +863,8 @@ class Engine:
             w = b80["mult"] * sigma
             out.update({"f80_min": price * (1 - w), "f80_max": price * (1 + w), "f80_cobertura": b80["cobertura"], "f80_n": b80["n"]})
         if shift and abs(shift) > 0.25 * sigma:
-            out["confianca"] += " · ajustada pelo exterior pós-fechamento"
+            out["confianca"] += " · ajustada pelo exterior pós-fechamento (ajuste não validado, limitado a 30–70 %)"
+            out["validado"] = False
         return out
 
     # ------------------------------------------------------------------ ciclo
@@ -846,6 +917,14 @@ class Engine:
         last5 = intr[("WIN", "5")][-1][0] if intr[("WIN", "5")] else 0
         # dado público tem ~15 min de atraso: barra de 5 min com menos de 30 min = pregão em andamento (MT5: 12 min)
         is_open = bool(last5 and now - last5 < (12 if self.rt else 30) * 60)
+        # só barras FECHADAS entram em modelo, sinal e registro (o gráfico e o preço seguem com a barra em formação)
+        dly = {k: (0.0 if self.rt else float(self.delays.get(TARGETS[k].tv) or 900)) for k in TARGETS}
+        dly["ES"] = 0.0 if (self.rt.get("sp") or {}) else float(self.delays.get(ES) or 0)
+        intr_c = {key: closed_bars(v, int(key[1]), now, dly.get(key[0], 0.0)) for key, v in intr.items()}
+        self.parado = staleness(now, mt5feed.MT5Feed.session_open(now), bool(self.rt),
+                                ((self.rt.get("ticks") or {}).get("WIN") or {}).get("ts"), last5 or None, dly["WIN"])
+        if self.parado:
+            notes.insert(0, self.parado)
         today = brt(now).strftime("%Y-%m-%d")
         win_last = M.bar_date(daily["WIN"][-1][0])
         complete = not (is_open and win_last == today)
@@ -888,14 +967,14 @@ class Engine:
             for k in TARGETS:
                 o = "WDO" if k == "WIN" else "WIN"
                 for tf, hz in (("5", {"5 min": 1, "10 min": 2}), ("15", {"30 min": 2, "1 hora": 4})):
-                    if intr[(k, tf)]:
-                        ires[(k, tf)] = M.build_intraday(intr[(k, tf)], intr[("ES", tf)], intr[(o, tf)], int(tf), hz)
+                    if intr_c[(k, tf)]:
+                        ires[(k, tf)] = M.build_intraday(intr_c[(k, tf)], intr_c[("ES", tf)], intr_c[(o, tf)], int(tf), hz)
             self._intra_cache = {"key": ikey, "res": ires}
         else:   # modelos em cache: só recalcula os fatores da barra atual
             for (k, tf), r in self._intra_cache["res"].items():
                 if r:
                     o = "WDO" if k == "WIN" else "WIN"
-                    r["f"] = M.intraday_features(intr[(k, tf)], intr[("ES", tf)], intr[(o, tf)])
+                    r["f"] = M.intraday_features(intr_c[(k, tf)], intr_c[("ES", tf)], intr_c[(o, tf)])
         ires = self._intra_cache["res"]
         # Banco Central e movimentos bruscos: volatilidade de 1 min, preço atual, notícias e acompanhamento dos eventos
         for k in TARGETS:
@@ -929,7 +1008,7 @@ class Engine:
             shift = conf["pos_fechamento_total"] / 100 if complete else 0.0
             nd, nw = next_sessions(d.dates[-1], 1), next_sessions(d.dates[-1], 5)
             rows = []
-            base_ts = intr[(k, "5")][-1][0] if intr[(k, "5")] else now
+            base_ts = intr_c[(k, "5")][-1][0] if intr_c[(k, "5")] else now
             for tf in ("5", "15"):
                 ir = ires.get((k, tf))
                 if not ir:
@@ -977,7 +1056,7 @@ class Engine:
                     rows.insert(0, orow)
             rows = [x for x in rows if x]
             # memória: grava previsões e resolve as vencidas
-            self._remember(k, rows, d, intr[(k, "5")], base_ts, is_open, complete)
+            self._remember(k, rows, d, intr_c[(k, "5")], base_ts, is_open, complete)
             if k == "WIN":
                 self._win_closes = (dict(zip(d.dates, d.close)), d.dates[-1] if complete else d.dates[-2])
             lv = self._levels(bars, complete)
@@ -988,9 +1067,9 @@ class Engine:
                 "max": bars[-1][2], "min": bars[-1][3], "abertura": bars[-1][1], "data": d.dates[-1],
                 "prob": rows, "confronto": conf, "niveis": lv, "intraday": self._intraday_read(intr[(k, "5")]),
                 "analogo": r["analog"], "sigma_dia_pct": sig_d * 100, "parecidos": par,
-                "padroes": self._patterns(k, intr[(k, "15")], is_open),
+                "padroes": self._patterns(k, intr_c[(k, "15")], is_open),
                 "gap": self._gap_with_forecast(k, intr[(k, "15")], is_open, d, complete, rows),
-                "tendencias": T.trends(bars, intr[(k, "5")]), "reversao": T.reversal_read(intr[(k, "5")]),
+                "tendencias": T.trends(bars, intr[(k, "5")]), "reversao": T.reversal_read(intr_c[(k, "5")]),
                 "candles": {"D1": [list(b[:5]) for b in bars[-180:]],
                             "M15": [list(b[:5]) for b in intr[(k, "15")][-160:]],
                             "M5": [list(b[:5]) for b in intr[(k, "5")][-160:]]},
@@ -1010,7 +1089,7 @@ class Engine:
             "ia": self.ai, "placar": self.mem.scoreboard(),
             "historico": self.mem.recent(), "avisos": notes,
             "abertura_estudo": (opening.get("estudo") if opening else (self._open_cache[1] or {}).get("estudo")),
-            "tempo_real": bool(self.rt), "simbolos_mt5": self.rt.get("simbolos"), "atraso": self._delay_text(),
+            "tempo_real": bool(self.rt) and not self.parado, "dados_parados": self.parado, "simbolos_mt5": self.rt.get("simbolos"), "atraso": self._delay_text(),
             "aviso_legal": "Probabilidades estatísticas calculadas sobre histórico real e validadas fora da amostra. "
                            "Não são garantia de movimento nem recomendação de investimento. O painel não envia ordens.",
         }

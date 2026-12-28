@@ -47,3 +47,18 @@ A ordem agora é a da auditoria:
 
 - As **faixas de 80%** acertaram 77–82%. São a previsão mais confiável do sistema: use-as para alvo e stop.
 - Todas as fontes de dados responderam.
+
+## Revisão de código (28/12/2026): 7 críticos corrigidos
+
+| # | Problema | Correção | Teste |
+|---|---|---|---|
+| 1 | Fuso do MetaTrader medido com tick velho (ex.: conectar 1 h depois do fechamento → "−4 h", barras deslocadas o dia todo) | Fuso só é medido com o pregão aberto pelo relógio e negócio de até 3 min; remedido a cada ciclo; fora disso, Brasília (−3 h) | `test_1` |
+| 2 | Terminal travado continuava "TEMPO REAL" | Com o pregão aberto, negócio com mais de 3 min = **⚠ DADOS PARADOS** no topo, aviso e o rótulo de tempo real some | `test_2` |
+| 3 | Série pública que falhava era reaproveitada com carimbo novo e aparecia "em tempo real" | Cada série guarda a hora da última leitura boa; reaproveitada com mais de 20 min aparece como atrasada | `test_3` |
+| 4 | Barra em formação entrava no modelo e no sinal (validados com barras completas) | Modelos, reversão, padrões e registro usam só barras fechadas (no feed público, descontando o atraso) | `test_4` |
+| 5 | Ajuste do exterior empurrava a probabilidade até 97% (podia virar ALERTA sozinho) | Ajuste limitado a 30–70% e a linha deixa de contar como validada; 🚨 ALERTA só para previsão validada | `test_5` |
+| 6 | Resultado histórico do gap incluía a sessão de hoje pela metade | Estatística só com pregões completos | `test_6` |
+| 7 | Probabilidade da Abertura crua (frequência do histórico todo, teto de 97%) | Usa a 2ª metade (fora da amostra) e encolhe para 50% com poucos casos; limite 5–95% | `test_7` |
+| — | Payroll e Fed 1 h errados no horário de verão dos EUA | Hora convertida de Nova York com a regra do horário de verão americano | `test_horario_de_verao_eua` |
+
+Observação: o projeto já tinha 74 testes automatizados; agora são 83.

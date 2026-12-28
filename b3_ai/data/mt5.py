@@ -46,6 +46,7 @@ class MT5Feed:
         self.connected = False
         self.symbols: dict[str, str] = {}
         self.offset_h = -3.0
+        self._offset_ok = False                # True quando o fuso foi medido com um negócio fresco (pregão aberto)
         self.note = ""
         self.lock = threading.RLock()          # o módulo MetaTrader5 não é seguro entre threads: toda chamada passa por aqui
         self._stocks: dict[str, dict] = {}     # ticker → última leitura (preço, variação, volume) em tempo real
@@ -86,16 +87,31 @@ class MT5Feed:
         r = self.mt5.copy_rates_from_pos(sym, self.mt5.TIMEFRAME_D1, 0, 5)
         return r is not None and len(r) > 0
 
-    def _server_offset(self) -> float:
+    @staticmethod
+    def session_open(now: Optional[float] = None) -> bool:
+        """Pregão do mini índice em andamento pelo RELÓGIO (dia útil da B3, 9h05–18h20 de Brasília), sem depender do terminal."""
+        from datetime import datetime, timedelta, timezone
+        from . import calendar as cal
+        t = datetime.fromtimestamp(now if now is not None else time.time(), timezone.utc) - timedelta(hours=3)
+        m = t.hour * 60 + t.minute
+        return cal.is_b3_day(t.date()) and 9 * 60 + 5 <= m <= 18 * 60 + 20
+
+    def _server_offset(self, now: Optional[float] = None) -> float:
+        """Fuso do servidor do MetaTrader. Só é MEDIDO com o pregão aberto pelo relógio e um negócio de até ~3 min: fora disso o
+        último negócio é velho e o carimbo dele parece outro fuso (ex.: conectado 1 h depois do fechamento → "−4 h", e as barras
+        do dia inteiro ficariam deslocadas). Sem medição, vale o último fuso medido ou o horário de Brasília (−3 h)."""
         forced = self.env.get("MT5_UTC_OFFSET_HOURS")
         if forced not in (None, ""):
             return float(forced)
-        tick = self.mt5.symbol_info_tick(self.symbols["WIN"])
-        ts = float(getattr(tick, "time", 0) or 0)
-        raw = (ts - time.time()) / 3600.0
-        if ts and abs(raw - round(raw)) <= 0.25 and abs(raw) <= 14:      # tick fresco: o carimbo revela o fuso do servidor
-            return float(round(raw))
-        return -3.0                                                      # pregão fechado: servidores da B3 usam horário de Brasília
+        now = time.time() if now is None else now
+        if self.session_open(now):
+            tick = self.mt5.symbol_info_tick(self.symbols["WIN"])
+            ts = float(getattr(tick, "time", 0) or 0)
+            raw = (ts - now) / 3600.0
+            if ts and abs(raw - round(raw)) <= 0.05 and abs(raw) <= 14:      # negócio de até 3 min: o carimbo revela o fuso
+                self._offset_ok = True
+                return float(round(raw))
+        return self.offset_h if self._offset_ok else -3.0
 
     # ------------------------------------------------------------------ leitura
     def bars(self, key: str, tf: str) -> list[tuple]:
@@ -290,6 +306,7 @@ class MT5Feed:
         if not self.connected:
             self.connect()
         try:
+            self.offset_h = self._server_offset()      # remedido a cada ciclo: corrige sozinho se a conexão foi fora do pregão
             out: dict = {(k, tf): self.bars(k, tf) for k in ("WIN", "WDO") for tf in TF}
             out["ticks"] = {k: self.last_price(k) for k in ("WIN", "WDO")}
             out["extras"] = self.extras(extra_keys or [])
