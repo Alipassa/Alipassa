@@ -1231,6 +1231,17 @@ class AuditoriaCriticosTest(unittest.TestCase):
         self.assertFalse(cal.us_dst("2027-11-07"))
 
 
+class TerminalPathTest(unittest.TestCase):
+    def test_caminho_do_terminal(self):
+        from b3_ai.data import mt5
+        clear = mt5.KNOWN_TERMINALS[0]
+        tem = lambda *ok: (lambda p: p in ok)                                       # noqa: E731
+        self.assertEqual(mt5.terminal_path(r"C:\Program Files\Clear Investimentos MT5 Terminal", tem(clear)), clear)  # pasta
+        self.assertEqual(mt5.terminal_path(clear, tem(clear)), clear)
+        self.assertEqual(mt5.terminal_path(r"C:\Program Files\Mt5xp\terminal64.exe", tem(clear)), clear)  # XP sumiu → Clear
+        self.assertEqual(mt5.terminal_path("", tem()), "")
+
+
 class KeltnerTest(unittest.TestCase):
     def test_banda(self):
         from b3_ai import simulate

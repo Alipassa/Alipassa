@@ -39,6 +39,26 @@ TF = {"1D": "TIMEFRAME_D1", "5": "TIMEFRAME_M5", "15": "TIMEFRAME_M15"}
 BARS = {"1D": 1800, "5": 20000, "15": 12000}       # o terminal entrega muito mais histórico intraday que o feed público
 
 
+# Terminais conhecidos, na ordem de preferência (o primeiro que existir no computador é usado quando MT5_PATH não aponta
+# para um terminal que existe).
+KNOWN_TERMINALS = [r"C:\Program Files\Clear Investimentos MT5 Terminal\terminal64.exe",
+                   r"C:\Program Files\Mt5xp\terminal64.exe"]
+
+
+def terminal_path(forced: str = "", exists=os.path.isfile) -> str:
+    """Caminho do terminal64.exe: o de MT5_PATH (aceita a pasta ou o .exe) se existir; senão, o primeiro terminal
+    conhecido instalado; senão vazio (o pacote MetaTrader5 procura o terminal padrão sozinho)."""
+    cands = []
+    if forced:
+        f = forced.strip().strip('"')
+        cands.append(f if f.lower().endswith(".exe") else os.path.join(f, "terminal64.exe"))
+    cands += KNOWN_TERMINALS
+    for c in cands:
+        if exists(c):
+            return c
+    return ""
+
+
 class MT5Feed:
     def __init__(self, mt5: Any = None, env: Optional[dict] = None) -> None:
         self.mt5 = mt5 or _mt5
@@ -56,7 +76,8 @@ class MT5Feed:
     def connect(self) -> None:
         if self.mt5 is None:
             raise DataError("pacote MetaTrader5 não instalado — no Windows: pip install MetaTrader5")
-        kw = {"path": self.env["MT5_PATH"]} if self.env.get("MT5_PATH") else {}
+        path = terminal_path(self.env.get("MT5_PATH", ""))
+        kw = {"path": path} if path else {}
         if not self.mt5.initialize(**kw):
             raise DataError(f"MetaTrader 5 não respondeu ({self.mt5.last_error()}): abra o terminal da corretora, faça login e deixe-o "
                             "aberto; se houver mais de um MetaTrader instalado, informe o caminho do terminal64.exe em MT5_PATH")
