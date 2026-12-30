@@ -362,3 +362,11 @@ Veja `docs/AUDITORIA_2026-12.md`. Resumo: os alertas de choque no exterior e a d
 - Terminal padrão: MetaTrader da Clear; se o caminho não existir, procura Clear e XP sozinho.
 - Certificado: quando o Windows não reconhece o certificado de um site (ex.: scanner de ações), só ESSE site passa a usar os certificados do certifi; os outros continuam com os do Windows (a troca global derrubava as notícias em computadores com antivírus que inspeciona HTTPS).
 - Agenda do Copom: o servidor do BC passou a responder 304 a um dos formatos de pedido; o painel tenta outros formatos da mesma série.
+
+## ⚡ Movimento brusco: leitura do histórico e pré-aviso ao vivo
+
+- O aviso ⚡ continua igual (4 desvios em 1–3 min, checado a cada segundo pelos negócios do MetaTrader).
+- Todo dia, com o MetaTrader, o painel refaz a mesma regra nas barras de 1 min (~8 meses) e mede o que veio depois de cada ⚡ (+5, +15, +30, +60 min), por tamanho, horário e se o preço já vinha andando. Cada ⚡ novo traz no título a leitura do grupo dele: "costuma CONTINUAR (68% em 15 min, 94 casos)", "costuma VOLTAR" ou "sem padrão confirmado". Padrão só com 30+ casos, folga estatística (z = 2,5) e as duas metades do histórico concordando.
+- **Pré-aviso "⚡ risco elevado"**: checado a cada segundo (preço de agora × 15 min atrás pelos negócios; volume das barras de 1 min). Só liga para uma situação que, no histórico do usuário, antecedeu ⚡ pelo menos o dobro do normal, com 30+ casos e confirmada nas duas metades. Vai para o painel e para o Telegram.
+- No feed público (out–dez/2026, 5 min), quando o preço já tinha andado mais de 2 desvios em 15 min, a chance de ⚡ logo depois foi ~10x a normal (9,6% × 1%), mas a maioria desses momentos não virou ⚡ — é aviso de risco, não ordem.
+- Próximo passo: o saldo do fluxo de agressão entra no estudo do pré-aviso quando houver ~30 pregões gravados em dados\fluxo.

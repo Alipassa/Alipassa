@@ -35,8 +35,9 @@ except Exception:  # noqa: BLE001
 # XP: "WIN@" (série contínua por vencimento, ajuste proporcional). Outras corretoras: "WIN$N", "WIN$"...
 CANDIDATES = {"WIN": ["WIN@", "WIN$N", "WIN$", "WIN@N", "WIN$D", "WINFUT"], "WDO": ["WDO@", "WDO$N", "WDO$", "WDO@N", "WDO$D", "WDOFUT"]}
 EXTRAS = {"IBOV": ["IBOV"], "DI": ["DI1@", "DI1$N", "DI1$", "DI1@N"]}      # procurados sozinhos; os demais só por MT5_<ATIVO>
-TF = {"1D": "TIMEFRAME_D1", "5": "TIMEFRAME_M5", "15": "TIMEFRAME_M15"}
-BARS = {"1D": 1800, "5": 20000, "15": 12000}       # o terminal entrega muito mais histórico intraday que o feed público
+TF = {"1D": "TIMEFRAME_D1", "5": "TIMEFRAME_M5", "15": "TIMEFRAME_M15", "1": "TIMEFRAME_M1"}
+BARS = {"1D": 1800, "5": 20000, "15": 12000, "1": 99000}
+TF_CICLO = ("1D", "5", "15")      # lidos a cada ciclo; o de 1 min só no estudo diário do ⚡ e no pré-aviso (poucas barras)      # 1 min: ~8 meses, para o estudo do movimento brusco       # o terminal entrega muito mais histórico intraday que o feed público
 
 
 # Terminais conhecidos, na ordem de preferência (o primeiro que existir no computador é usado quando MT5_PATH não aponta
@@ -135,9 +136,9 @@ class MT5Feed:
         return self.offset_h if self._offset_ok else -3.0
 
     # ------------------------------------------------------------------ leitura
-    def bars(self, key: str, tf: str) -> list[tuple]:
+    def bars(self, key: str, tf: str, n: Optional[int] = None) -> list[tuple]:
         """(ts UTC, o, h, l, c, volume) em ordem cronológica, no mesmo formato do feed público."""
-        rates = self.mt5.copy_rates_from_pos(self.symbols[key], getattr(self.mt5, TF[tf]), 0, BARS[tf])
+        rates = self.mt5.copy_rates_from_pos(self.symbols[key], getattr(self.mt5, TF[tf]), 0, n or BARS[tf])
         if rates is None or len(rates) == 0:
             raise DataError(f"MetaTrader sem barras de {self.symbols[key]} ({tf}): {self.mt5.last_error()}")
         shift = self.offset_h * 3600
@@ -328,7 +329,7 @@ class MT5Feed:
             self.connect()
         try:
             self.offset_h = self._server_offset()      # remedido a cada ciclo: corrige sozinho se a conexão foi fora do pregão
-            out: dict = {(k, tf): self.bars(k, tf) for k in ("WIN", "WDO") for tf in TF}
+            out: dict = {(k, tf): self.bars(k, tf) for k in ("WIN", "WDO") for tf in TF_CICLO}
             out["ticks"] = {k: self.last_price(k) for k in ("WIN", "WDO")}
             out["extras"] = self.extras(extra_keys or [])
             out["sp"] = self.sp_intraday()

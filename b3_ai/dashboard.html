@@ -598,7 +598,7 @@ function renderOp(){
     return `<h3>${esc(A.nome)} ${fzChip(FZ)}</h3><div class="opbig" style="${FZ.k==="flat"?"filter:grayscale(1);opacity:.6":""}"><div style="background:var(--up-bg)"><span class="up small">▲ ALTA</span><b class="up">${Math.round(R.p_alta*100)}%</b></div><div style="background:var(--down-bg)"><span class="down small">▼ QUEDA</span><b class="down">${Math.round(R.p_queda*100)}%</b></div></div>
       <div class="small muted">${R.validado?"✔ validado":"⚪ não validado"}${R.oos_acerto!=null?" · acerto medido "+nf(R.oos_acerto*100,0)+"%":""}${R.oos_n?" em "+nf(R.oos_n)+" previsões":""}${R.oos_acerto_conv!=null?" · "+nf(R.oos_acerto_conv*100,0)+"% quando passa de 55/45":""}</div>`}).join("");
   const ev=((S.agenda||{}).eventos||[]).filter(e=>e.dias<=1&&(e.impacto==="alto"||e.impacto==="muito alto"));
-  const av=(S.alertas||[]).filter(a=>["BANCO CENTRAL","MOVIMENTO BRUSCO","DADO DIVULGADO","ALERTA","CONTEXTO"].includes(a.nivel));
+  const av=(S.alertas||[]).filter(a=>["BANCO CENTRAL","MOVIMENTO BRUSCO","RISCO DE BRUSCO","DADO DIVULGADO","ALERTA","CONTEXTO"].includes(a.nivel));
   $("opHoje").innerHTML=renderAssuntos(S.noticias,4)+(ev.length?"<ul class='read'>"+ev.slice(0,8).map(e=>`<li><b>${esc(e.quando)}</b> ${esc(e.hora||"")} · ${esc(e.evento)} <span class="faint">(${esc(e.impacto)})</span></li>`).join("")+"</ul>":"<p class='muted'>Nenhum evento de impacto alto hoje ou amanhã.</p>")+
     (av.length?"<h3>Avisos agora</h3><ul class='read'>"+av.map(a=>`<li><b class="${cls(a.lado)}">${esc(a.nivel)}</b> · ${esc(a.titulo)}</li>`).join("")+"</ul>":"<p class='muted'>Sem choque, intervenção do Banco Central ou dado divulgado agora.</p>")+
     `<p class="muted">Ficam fora desta tela as previsões de 5 min a 1 hora, os extremos, o MACD e as médias: no teste, não tiveram vantagem. Estão no painel completo.</p>`;
@@ -773,10 +773,10 @@ function renderSaude(){
   return `<h3>Conferência ao vivo × teste</h3><table class="small" style="width:100%"><tbody>`+R.map(r=>`<tr><td>${ic(r)} ${esc(r.horizonte)} · ${esc(r.ativo)}</td><td class="${r.nivel<0?"down":r.nivel>0?"up":"muted"}">${esc(r.status)}</td><td class="muted">${esc(r.texto)}</td></tr>`).join("")+
     `</tbody></table><p class="small faint">Compara as últimas ${R[0]?20:""} previsões conferidas com o acerto que o teste prometia. Só acusa problema quando acertar tão pouco por azar seria muito improvável (menos de 5%).</p>`}
 function renderAlerts(){
-  const OPN=["ALERTA","ESTRATÉGIA","BANCO CENTRAL","MOVIMENTO BRUSCO","DADO DIVULGADO"];
+  const OPN=["ALERTA","ESTRATÉGIA","BANCO CENTRAL","MOVIMENTO BRUSCO","RISCO DE BRUSCO","DADO DIVULGADO"];
   const A=(S.alertas||[]).filter(a=>!opMode||OPN.includes(a.nivel)),L=S.limiares||{alerta:.9,atencao:.75};
   const open=new Set([...document.querySelectorAll("#alerts details[open]")].map(e=>e.dataset.k));
-  $("alerts").innerHTML=A.map(a=>`<div class="alert ${a.lado>0?"u":a.lado<0?"d":"n"} ${["ALERTA","ESTRATÉGIA","BANCO CENTRAL","MOVIMENTO BRUSCO","DADO DIVULGADO"].includes(a.nivel)?"hot":""}" role="alert"><span class="ic">${a.nivel==="ALERTA"?"🚨":a.nivel==="AGENDA"?"📅":a.nivel==="REVERSÃO"?"🔄":a.nivel==="ESTRATÉGIA"?"🎯":a.nivel==="BANCO CENTRAL"?"🏦":a.nivel==="MOVIMENTO BRUSCO"?"⚡":a.nivel==="DADO DIVULGADO"?"📊":a.nivel==="CONTEXTO"?"🌐":"⚠️"}</span><details data-k="${esc(a.chave)}" ${open.has(a.chave)||a.nivel==="ESTRATÉGIA"?"open":""}><summary><b class="${a.lado>0?"up":a.lado<0?"down":""}">${esc(a.nivel)} · ${a.lado>0?"▲ ":a.lado<0?"▼ ":""}${esc(a.titulo)}</b></summary><div class="small">${esc(a.texto)}${a.lado&&a.nivel!=="CONTEXTO"?" Probabilidade histórica, não garantia.":""}</div></details></div>`).join("");
+  $("alerts").innerHTML=A.map(a=>`<div class="alert ${a.lado>0?"u":a.lado<0?"d":"n"} ${["ALERTA","ESTRATÉGIA","BANCO CENTRAL","MOVIMENTO BRUSCO","RISCO DE BRUSCO","DADO DIVULGADO"].includes(a.nivel)?"hot":""}" role="alert"><span class="ic">${a.nivel==="ALERTA"?"🚨":a.nivel==="AGENDA"?"📅":a.nivel==="REVERSÃO"?"🔄":a.nivel==="ESTRATÉGIA"?"🎯":a.nivel==="BANCO CENTRAL"?"🏦":a.nivel==="MOVIMENTO BRUSCO"||a.nivel==="RISCO DE BRUSCO"?"⚡":a.nivel==="DADO DIVULGADO"?"📊":a.nivel==="CONTEXTO"?"🌐":"⚠️"}</span><details data-k="${esc(a.chave)}" ${open.has(a.chave)||a.nivel==="ESTRATÉGIA"?"open":""}><summary><b class="${a.lado>0?"up":a.lado<0?"down":""}">${esc(a.nivel)} · ${a.lado>0?"▲ ":a.lado<0?"▼ ":""}${esc(a.titulo)}</b></summary><div class="small">${esc(a.texto)}${a.lado&&a.nivel!=="CONTEXTO"?" Probabilidade histórica, não garantia.":""}</div></details></div>`).join("");
   document.title=(A.some(a=>a.nivel==="ALERTA")?"🚨 ALERTA · ":"")+"B3 AI — Mini Índice";
   A.filter(a=>(["ALERTA","REVERSÃO","ESTRATÉGIA","BANCO CENTRAL","MOVIMENTO BRUSCO","DADO DIVULGADO"].includes(a.nivel)||(a.nivel==="AGENDA"&&a.chave.startsWith("cal|antes")))&&!seenAlerts.has(a.chave)).forEach(a=>{seenAlerts.add(a.chave)});   // som e notificação agora saem da lista de novidades
   $("btnNotif").title=`Alerta a partir de ${Math.round(L.alerta*100)}% · atenção a partir de ${Math.round(L.atencao*100)}%`+(L.telegram?" · Telegram ativo":" · Telegram não configurado");
@@ -804,6 +804,19 @@ function renderPatterns(A){
      :'<div class="muted small">Nenhuma combinação se repetiu de forma confiável. Isso é informação: nestes dados, cruzar exterior, tendência, VIX, dólar, gap e dia da semana não dá uma chance melhor que a taxa-base — o painel não vai inventar um padrão.</div>')+
     '<div class="small muted" style="margin-top:6px">Um padrão só entra aqui se aparecer nos primeiros 60% do histórico e se repetir nos 40% finais. “Chance medida” é a dos 40% finais.</div>';
 }
+// ⚡ no histórico de 1 min do MetaTrader: o que veio depois de cada movimento brusco, por grupo
+function preTab(P){if(!P||!P.grupos)return "";const G=P.grupos;
+  return `<div class="small" style="margin:6px 0"><b>Dá para antecipar?</b> Chance de vir um ⚡ nos 15 minutos seguintes (normal: ${nf(P.base*100,0)}%):</div><table><tr><th class="l">Situação nos últimos 15 min</th><th>Vezes</th><th>Veio ⚡</th><th>× o normal</th><th>mesmo lado do preço</th><th class="l">Pré-aviso</th></tr>`+
+   ["preco","volume","ambos"].filter(k=>G[k]).map(k=>{const g=G[k];return `<tr><td class="l">${esc(g.nome)}</td><td class="num">${g.n}</td><td class="num">${nf(g.chance*100,0)}%</td><td class="num">${g.razao!=null?nf(g.razao,1)+"x":"—"}</td><td class="num">${g.mesmo_lado!=null?nf(g.mesmo_lado*100,0)+"%":"—"}</td><td class="l">${g.confirmado?'<span class="fz forte">LIGADO</span>':'<span class="faint">desligado (não confirmado)</span>'}</td></tr>`}).join("")+
+   `</table><div class="small muted" style="margin:4px 0 10px">O pré-aviso “⚡ risco elevado” só liga para uma situação com 30+ casos, chance pelo menos o dobro da normal e confirmada nas duas metades do histórico. O saldo do fluxo de agressão entra neste estudo quando houver ~30 pregões gravados.</div>`}
+function bruscoTab(){const B=S.brusco||{};const ks=Object.keys(B);if(!ks.length)return "";
+  const pc=v=>v==null?"—":nf(v*100,0)+"%";
+  const tag=p=>p==="costuma CONTINUAR"?'<span class="fz forte">COSTUMA CONTINUAR</span>':p==="costuma VOLTAR"?'<span class="fz mod">COSTUMA VOLTAR</span>':`<span class="faint">${esc(p)}</span>`;
+  const row=(g,nome)=>`<tr><td class="l">${esc(nome||g.nome)}</td><td class="num">${g.n}</td>${[5,15,30,60].map(h=>`<td class="num">${g[h]&&g[h].n?pc(g[h].continuou):"—"}</td>`).join("")}<td class="num ${cls(g[15]&&g[15].media_pts)}">${g[15]&&g[15].n?(g[15].media_pts>0?"+":"")+nf(g[15].media_pts,0):"—"}</td><td class="l">${tag(g.padrao)}</td></tr>`;
+  return ks.map(k=>{const X=B[k];return `<h3>⚡ ${k==="WIN"?"Mini Índice":"Mini Dólar"}: o que veio depois dos movimentos bruscos (${X.desde} a ${X.ate}, ${X.n} casos)</h3>
+   <div class="scroll" style="max-height:360px"><table><tr><th class="l">Grupo</th><th>Casos</th><th>continuou 5 min</th><th>15 min</th><th>30 min</th><th>60 min</th><th>média 15 min (pts)</th><th class="l">Padrão</th></tr>
+   ${row(X.todos,"todos")}${X.grupos.filter(g=>g.lado===0).map(g=>row(g,g.titulo+": "+g.nome)).join("")}</table></div>`+preTab(X.pre)}).join("")+
+   '<div class="small muted" style="margin:4px 0 10px">Refeito todo dia com a mesma regra do aviso nas barras de 1 min do MetaTrader. “Continuou” = o preço estava mais a favor do movimento depois desse tempo. Um padrão só é marcado com 30+ casos, folga estatística e as duas metades do histórico concordando; cada novo ⚡ traz a leitura do grupo dele.</div>'}
 function renderBC(){
   const E=S.bc_eventos||[],R=S.bc_resumo||[],p2=v=>v==null?"—":`<span class="${cls(v)}">${v>0?"+":""}${nf(v*100,2)}%</span>`;
   const head=`<div class="small muted" style="margin-bottom:8px">O painel procura a cada 5 min comunicados de intervenção do Banco Central no câmbio (Google Notícias e InfoMoney) e, com o MetaTrader, verifica a cada segundo se o mini índice ou o mini dólar andou 4 desvios em 1 a 3 minutos. Cada evento é gravado com o que o ativo fez depois. <b>Nenhuma ordem é enviada.</b></div>`;
@@ -813,7 +826,7 @@ function renderBC(){
   const list=E.length?"<h3>Últimos eventos</h3><div class='scroll' style='max-height:320px'><table><tr><th class='l'>Detectado</th><th class='l'>Origem</th><th class='l'>Evento</th><th>Preço</th><th>5 min antes</th><th>+1</th><th>+5</th><th>+15</th><th>+60</th></tr>"+
       E.map(e=>`<tr><td class="l">${hhmm(e.ts)}</td><td class="l">${esc(e.origem)}</td><td class="l" style="white-space:normal">${e.link?`<a href="${esc(safeUrl(e.link))}" target="_blank" rel="noopener noreferrer">${esc(e.titulo)}</a>`:esc(e.titulo)} <span class="chip">${esc(e.tipo)}</span></td><td class="num">${e.preco==null?"—":nf(e.preco,e.ativo==="WIN"?0:1)}</td><td>${p2(e.antes5)}</td><td>${p2(e.d1)}</td><td>${p2(e.d5)}</td><td>${p2(e.d15)}</td><td>${p2(e.d60)}</td></tr>`).join("")+"</table></div>"
       :'<div class="muted small">Nenhum evento registrado ainda. Eles aparecem aqui conforme acontecem.</div>';
-  $("bcBox").innerHTML=head+sum+list;
+  $("bcBox").innerHTML=head+bruscoTab()+sum+list;
 }
 function renderSynth(){
   const Y=S.sintese; if(!Y){$("synth").innerHTML='<span class="muted">sem dados</span>';return}

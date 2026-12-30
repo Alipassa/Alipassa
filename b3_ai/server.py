@@ -50,6 +50,8 @@ class Service:
                     for k, q in t.items():                       # movimento brusco: checado a cada segundo
                         if self.engine.bc.on_tick(k, q.get("ultimo")):
                             self.wake.set()                      # recalcula o painel já, para o alerta aparecer
+                        elif self.engine.brusco_tick(k):         # pré-aviso "⚡ risco elevado": também a cada segundo
+                            self.wake.set()
             except Exception:  # noqa: BLE001
                 pass
             time.sleep(1.0)

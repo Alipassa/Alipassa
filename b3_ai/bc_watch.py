@@ -102,7 +102,7 @@ class Watcher:
         with self.lock:
             b = self.buf[k]
             b.append((now, price))
-            while b and now - b[0][0] > 900:
+            while b and now - b[0][0] > 960:          # 16 min: o pré-aviso do ⚡ compara com o preço de 15 min atrás
                 b.popleft()
             self.price[k] = price
             self._fill_ticks(now)

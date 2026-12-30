@@ -1287,6 +1287,82 @@ class CertFallbackTest(unittest.TestCase):
         self.assertIsNone(calls[2])             # os outros sites continuam com os certificados do Windows
 
 
+def _min_bars(days, fn, seed=1):
+    """Barras de 1 min sintéticas (9h–18h de Brasília). fn(rnd, dia, i, ctx) devolve o retorno do minuto."""
+    import random
+    from datetime import datetime, timezone, timedelta
+    rnd, out, p = random.Random(seed), [], 100000.0
+    d0 = datetime(2026, 3, 2, 12, 0, tzinfo=timezone.utc)          # 9h de Brasília
+    for dia in range(days):
+        ctx = {}
+        for i in range(540):
+            r = fn(rnd, dia, i, ctx)
+            o, p = p, p * (1 + r)
+            out.append(((d0 + timedelta(days=dia, minutes=i)).timestamp(), o, max(o, p), min(o, p), p, ctx.get("vol", 100.0)))
+    return out
+
+
+class BruscoTest(unittest.TestCase):
+    def _continua(self, rnd, dia, i, ctx):
+        """Arrancadas que SEMPRE continuam nos 15 min seguintes."""
+        ctx["vol"] = 100.0
+        if i in (100, 300) and dia >= 2:
+            ctx["dir"], ctx["ate"] = rnd.choice((1, -1)), i + 20
+            return ctx["dir"] * 0.004
+        if ctx.get("ate", -1) > i:
+            return ctx["dir"] * 0.0004 + rnd.gauss(0, 0.0002)
+        return rnd.gauss(0, 0.0002)
+
+    def test_estudo_reconhece_padrao_de_continuacao(self):
+        from b3_ai import brusco as B
+        st_ = B.study(_min_bars(40, self._continua), "WIN")
+        self.assertGreater(st_["n"], 60)
+        self.assertEqual(st_["todos"]["padrao"], "costuma CONTINUAR")
+        self.assertGreater(st_["todos"][15]["continuou"], 0.9)
+        ev = B.events(_min_bars(40, self._continua))[-1]
+        lt = B.leitura(st_, ev["lado"], ev["z"], ev["ts"], ev["antes5"], ev["sig"])
+        self.assertIn("CONTINUAR", lt["curto"])
+
+    def test_sem_padrao_em_ruido(self):
+        from b3_ai import brusco as B
+        def ruido(rnd, dia, i, ctx):
+            return rnd.gauss(0, 0.0002) * (8 if rnd.random() < 0.004 else 1)   # caudas grossas, sem memória
+        st_ = B.study(_min_bars(60, ruido, seed=3), "WIN")
+        self.assertNotIn(st_["todos"]["padrao"], ("costuma CONTINUAR", "costuma VOLTAR"))
+        self.assertFalse(any(g["confirmado"] for g in st_["pre"]["grupos"].values()))
+
+    def test_pre_aviso_ao_vivo_a_cada_segundo(self):
+        """Mercado em que a arrancada (preço andando 15 min) antecede o ⚡: o pré-aviso confirma no estudo e liga pelo
+        laço de negócios de 1 s, sem esperar o ciclo."""
+        from b3_ai import brusco as B
+        from b3_ai.engine import Engine
+        from b3_ai.bc_watch import Watcher
+        def arranca(rnd, dia, i, ctx):
+            if i in (120, 330) and dia >= 2:
+                ctx["dir"], ctx["ini"] = rnd.choice((1, -1)), i
+            ini = ctx.get("ini", -99)
+            if ini <= i < ini + 15:
+                return ctx["dir"] * 0.0003 + rnd.gauss(0, 0.0002)     # vem andando
+            if i == ini + 16:
+                return ctx["dir"] * 0.004                             # e então o ⚡
+            return rnd.gauss(0, 0.0002)
+        bars = _min_bars(50, arranca, seed=5)
+        st_ = B.study(bars, "WIN")
+        self.assertTrue(st_["pre"]["grupos"]["preco"]["confirmado"])
+        e = Engine.__new__(Engine)
+        e.brusco, e.brusco_risco, e._vol15 = {"WIN": st_}, {}, {}
+        e.bc = Watcher(mem=type("M", (), {"add_bc_event": lambda *a: True})())
+        e.bc.sig1m["WIN"] = st_["sig1m"]
+        t0, p = 1_800_000_000.0, 100000.0
+        for sec in range(0, 15 * 60 + 1, 1):                          # 15 min subindo 3 desvios, tick a tick
+            e.bc.buf["WIN"].append((t0 + sec, p * (1 + 0.0003 * sec / 60)))
+        e.bc.price["WIN"] = e.bc.buf["WIN"][-1][1]
+        self.assertTrue(e.brusco_tick("WIN", t0 + 900))
+        self.assertIn("WIN", e.brusco_risco)
+        self.assertEqual(e.brusco_risco["WIN"]["lado"], 1)
+        self.assertFalse(e.brusco_tick("WIN", t0 + 901))               # o mesmo episódio não dispara de novo
+
+
 class CinzasTest(unittest.TestCase):
     def test_quarta_de_cinzas_abre_13h(self):
         from datetime import date, datetime, timezone

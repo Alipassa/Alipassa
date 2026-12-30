@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from typing import Optional
 
 from . import alerts, analogs, bc_watch, fluxo, market_b3, model as M, news_ai, opinion, patterns, simulate, stats as st, technical as T
+from . import brusco
 from .data import bcb, calendar as cal, focus, mt5 as mt5feed, mt5_calendar as mcal, news, tradingview as tv, yahoo
 from .data.http import DataError
 from .memory import Memory
@@ -22,9 +23,9 @@ DAILY_BARS = 1800
 INTRA_BARS = 5000
 ES = BY_KEY["ES"].tv
 SOM_NIVEIS = ("tudo", "importantes", "desligado")
-FEED_IMPORTANTE = {"ESTRATÉGIA", "BANCO CENTRAL", "MOVIMENTO BRUSCO", "DADO DIVULGADO", "ALERTA"}
+FEED_IMPORTANTE = {"ESTRATÉGIA", "BANCO CENTRAL", "MOVIMENTO BRUSCO", "RISCO DE BRUSCO", "DADO DIVULGADO", "ALERTA"}
 FEED_ICONE = {"CONTEXTO": "🌐", "ALERTA": "🚨", "ATENÇÃO": "⚠️", "AGENDA": "📅", "REVERSÃO": "🔄", "ESTRATÉGIA": "🎯", "BANCO CENTRAL": "🏦",
-              "MOVIMENTO BRUSCO": "⚡", "DADO DIVULGADO": "📊", "NOTÍCIA": "📰"}
+              "MOVIMENTO BRUSCO": "⚡", "RISCO DE BRUSCO": "⚡", "DADO DIVULGADO": "📊", "NOTÍCIA": "📰"}
 WEEKDAYS = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
 
 
@@ -114,6 +115,10 @@ class Engine:
         self._open_cache: tuple[float, dict] = (0.0, {})
         self.mem = Memory(f"{data_dir}/b3_ai.db")
         self.bc = bc_watch.Watcher(self.mem)
+        self.brusco: dict = {}          # estudo do ⚡ no histórico de 1 min do MetaTrader (refeito 1× por dia)
+        self._brusco_dia = ""
+        self.brusco_risco: dict = {}
+        self._vol15: dict = {}
         self._mt5_paths: Optional[dict] = None
         self.with_news = with_news
         self.lock = threading.Lock()
@@ -846,6 +851,63 @@ class Engine:
                 "r2": res["r2"], "fatores": rows, "pos_fechamento": fresh,
                 "pos_fechamento_total": sum(f["contrib"] for f in fresh), "leitura": leitura, "data": d.dates[-1]}
 
+    def brusco_tick(self, k: str, now: Optional[float] = None) -> bool:
+        """A CADA SEGUNDO (chamado pelo laço de negócios do servidor): preço de agora × 15 min atrás, pelos negócios do
+        MetaTrader, e o volume dos últimos 15 min da leitura mais recente. True quando um pré-aviso NOVO acabou de ligar."""
+        now = now or time.time()
+        stdy = self.brusco.get(k) or {}
+        pst, sig = stdy.get("pre"), self.bc.sig1m.get(k) or stdy.get("sig1m")
+        if not pst or not sig:
+            return False
+        p_now, p_15 = self.bc.price.get(k), self.bc._price_ago(k, brusco.JANELA * 60, now)
+        if not p_now or not p_15:
+            return False
+        r = brusco.risco(pst, (p_now / p_15 - 1) / (sig * math.sqrt(brusco.JANELA)), self._vol15.get(k))
+        cur = getattr(self, "brusco_risco", {}) or {}
+        if not r:
+            return False
+        novo = k not in cur or now - cur[k].get("desde", 0) > brusco.JANELA * 60
+        r["desde"] = cur[k]["desde"] if (k in cur and not novo) else now
+        cur[k] = r
+        self.brusco_risco = cur
+        return novo
+
+    def _brusco_risco(self, now: float) -> dict:
+        """Pré-aviso: a situação dos últimos 15 min (preço e volume, barras de 1 min do MetaTrader) bate com um grupo que,
+        no seu histórico, antecedeu movimentos bruscos bem mais que o normal? Só grupos CONFIRMADOS geram o aviso."""
+        out = {}
+        if not self.rt or self.mt5 is None:
+            return out
+        for k in TARGETS:
+            stdy = self.brusco.get(k) or {}
+            if not (stdy.get("pre") or {}).get("grupos"):
+                continue
+            try:
+                rec = closed_bars(self.mt5.bars(k, "1", 40), 1, now, 0.0)
+                self._vol15[k] = sum(b[5] for b in rec[-brusco.JANELA:]) if len(rec) >= brusco.JANELA else None
+                r = brusco.risco_agora(stdy["pre"], rec, self.bc.sig1m.get(k) or stdy.get("sig1m"))
+            except Exception:  # noqa: BLE001
+                r = None
+            old = (getattr(self, "brusco_risco", {}) or {}).get(k)
+            if not r and old and now - old.get("desde", 0) < 120:
+                r = old                    # ligado pelo laço de 1 s há menos de 2 min: mantém até a barra de 1 min confirmar
+            if r:
+                r.setdefault("desde", old["desde"] if old else now)
+                out[k] = r
+        return out
+
+    def _brusco_estudo(self) -> None:
+        """1× por dia, com o MetaTrader: refaz a regra do ⚡ nas barras de 1 min (~8 meses) e mede o que veio depois."""
+        dia = brt(time.time()).strftime("%Y-%m-%d")
+        if not self.rt or self.mt5 is None or self._brusco_dia == dia:
+            return
+        self._brusco_dia = dia
+        for k in TARGETS:
+            try:
+                self.brusco[k] = brusco.study(self.mt5.bars(k, "1"), k)
+            except Exception:  # noqa: BLE001 — o estudo é um extra; sem ele o aviso sai como antes
+                self.brusco[k] = None
+
     def _prob_row(self, name: str, kind: str, model: Optional[dict], row: Optional[list[float]], sigma: float, price: float,
                   alvo: str, shift: float = 0.0, nota: str = "", b80: Optional[dict] = None) -> Optional[dict]:
         if model is None or row is None:
@@ -988,6 +1050,8 @@ class Engine:
                 self.bc.set_sigma(k, ir["f"]["sigma"][-1])
             if intr[(k, "5")]:
                 self.bc.set_price(k, ((self.rt.get("ticks") or {}).get(k) or {}).get("ultimo") or intr[(k, "5")][-1][4])
+        self._brusco_estudo()
+        self.brusco_risco = self._brusco_risco(now) if is_open else {}
         if self.with_news:
             self.bc.poll_news()
         try:
@@ -1179,15 +1243,29 @@ class Engine:
                                     "parte do movimento pode já ter acontecido. Nenhuma ordem é enviada; o evento foi registrado.",
                            "chave": ev["chave"]})
             else:
+                try:                           # o que movimentos iguais fizeram depois, no histórico de 1 min do MetaTrader
+                    lt = brusco.leitura(self.brusco.get(ev["ativo"]), ev["efeito"] or 0, ev.get("z") or 0.0, ev["ts"], ev.get("antes5"),
+                                        self.bc.sig1m.get(ev["ativo"]))
+                except Exception:  # noqa: BLE001
+                    lt = None
                 al.append({"nivel": "MOVIMENTO BRUSCO", "lado": ev["efeito"], "ativo": ev["ativo"], "prob": 1.0, "horizonte": "preço",
-                           "titulo": ev["titulo"],
+                           "titulo": ev["titulo"] + (f" · {lt['curto']}" if lt else ""),
+                           "leitura": lt,
                            "texto": f"Detectado às {brt(ev['ts']).strftime('%H:%M:%S')} pelo preço do MetaTrader.{antes} Pode ser intervenção do "
-                                    "Banco Central, notícia ou ordem grande. Nenhuma ordem é enviada; o evento foi registrado para medir o que acontece depois.",
+                                    "Banco Central, notícia ou ordem grande." + (f" {lt['texto']}" if lt else "") +
+                                    " Nenhuma ordem é enviada; o evento foi registrado para medir o que acontece depois.",
                            "chave": ev["chave"]})
-        prio = {"ESTRATÉGIA": 0, "BANCO CENTRAL": 1, "MOVIMENTO BRUSCO": 1, "DADO DIVULGADO": 1, "ALERTA": 2, "AGENDA": 3, "CONTEXTO": 5}
+        for k, r in (getattr(self, "brusco_risco", {}) or {}).items():
+            al.append({"nivel": "RISCO DE BRUSCO", "lado": r["lado"], "ativo": k, "prob": r["chance"], "horizonte": "15 min",
+                       "titulo": f"{TARGETS[k].name}: risco elevado de movimento brusco nos próximos 15 min "
+                                 f"({r['chance'] * 100:.0f}% no histórico, {r['razao']:.1f}x o normal)",
+                       "texto": r["texto"], "chave": f"{k}|riscobrusco|{int(r.get('desde', now))}"})
+        prio = {"ESTRATÉGIA": 0, "BANCO CENTRAL": 1, "MOVIMENTO BRUSCO": 1, "RISCO DE BRUSCO": 1, "DADO DIVULGADO": 1, "ALERTA": 2, "AGENDA": 3, "CONTEXTO": 5}
         al.sort(key=lambda x: (prio.get(x["nivel"], 4), -x["prob"]))
         state["bc_eventos"] = self.mem.bc_events(15)
         state["bc_resumo"] = bc_watch.summary(self.mem.bc_events(500))
+        state["brusco"] = {k: v for k, v in self.brusco.items() if v}
+        state["brusco_risco"] = getattr(self, "brusco_risco", {})
         try:
             state["saude"] = self.saude(ativos)
         except Exception:  # noqa: BLE001
@@ -1271,7 +1349,8 @@ class Engine:
         threading.Thread(target=play, name="b3-ai-som", daemon=True).start()
 
     # Telegram: os avisos que valem a pena receber no celular (os de vantagem medida e os de risco), e um resumo antes da abertura.
-    TG_NIVEIS = {"ESTRATÉGIA": "🎯", "BANCO CENTRAL": "🏦", "MOVIMENTO BRUSCO": "⚡", "DADO DIVULGADO": "📊", "ALERTA": "🚨"}
+    TG_NIVEIS = {"ESTRATÉGIA": "🎯", "BANCO CENTRAL": "🏦", "MOVIMENTO BRUSCO": "⚡", "RISCO DE BRUSCO": "⚡", "DADO DIVULGADO": "📊",
+                 "ALERTA": "🚨"}
 
     def _telegram(self, al: list[dict], ativos: dict, agenda: dict, now: float, is_open: bool) -> None:
         if not all(alerts.telegram_config()):
