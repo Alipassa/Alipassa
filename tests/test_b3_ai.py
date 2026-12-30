@@ -1254,16 +1254,23 @@ class CertFallbackTest(unittest.TestCase):
                 raise urllib.error.URLError(ssl.SSLCertVerificationError("CERTIFICATE_VERIFY_FAILED"))
             return R()
 
+        def fake_outro(req, timeout=None, context=None):
+            calls.append(context)
+            return R()
+
         orig, octx, ocf = http.urllib.request.urlopen, http._CTX, http._certifi_ctx
-        http.urllib.request.urlopen, http._CTX = fake, None
+        http.urllib.request.urlopen, http._CTX = fake, {}
         http._certifi_ctx = lambda: ssl.create_default_context()
         try:
             self.assertEqual(http.get_json("https://x/scan"), {"ok": 1})
+            http.urllib.request.urlopen = fake_outro
+            http.get_json("https://noticias.exemplo/rss")
         finally:
             http.urllib.request.urlopen, http._CTX, http._certifi_ctx = orig, octx, ocf
         self.assertIsNone(calls[0])
         self.assertIsNotNone(calls[1])          # segunda tentativa com contexto verificado (não desliga a verificação)
         self.assertEqual(calls[1].verify_mode, ssl.CERT_REQUIRED)
+        self.assertIsNone(calls[2])             # os outros sites continuam com os certificados do Windows
 
 
 class TerminalPathTest(unittest.TestCase):

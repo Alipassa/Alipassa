@@ -115,8 +115,26 @@ def fetch_fomc() -> list[dict]:
     return parse_fomc(fetch(FOMC_URL, timeout=25, retries=1))
 
 
+COPOM_URLS = ("https://api.bcb.gov.br/dados/serie/bcdata.sgs.432/dados/ultimos/1?formato=json",
+              "https://api.bcb.gov.br/dados/serie/bcdata.sgs.432/dados/ultimos/2?formato=json",
+              "https://api.bcb.gov.br/dados/serie/bcdata.sgs.432/dados?formato=json&dataInicial={ini}&dataFinal={fim}")
+
+
 def next_copom() -> str | None:
-    rows = get_json("https://api.bcb.gov.br/dados/serie/bcdata.sgs.432/dados/ultimos/1?formato=json", timeout=12, retries=1)
+    """Próxima reunião do Copom: a série 432 (meta Selic) já traz os dias até a próxima decisão, então a última data dela
+    é a data da reunião. O servidor do BC às vezes responde 304 sem motivo a um dos formatos de pedido: tenta os outros."""
+    t = date.today()
+    last: Exception = DataError("sem resposta")
+    rows = None
+    for u in COPOM_URLS:
+        try:
+            rows = get_json(u.format(ini=(t - timedelta(days=10)).strftime("%d/%m/%Y"), fim=(t + timedelta(days=150)).strftime("%d/%m/%Y")),
+                            timeout=12, retries=0)
+            break
+        except DataError as e:
+            last = e
+    if rows is None:
+        raise last
     try:
         d = datetime.strptime(rows[-1]["data"], "%d/%m/%Y").date()
     except (KeyError, IndexError, ValueError, TypeError):

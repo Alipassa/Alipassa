@@ -356,3 +356,9 @@ O saldo entre os dois mostra quem está empurrando o preço.
 ## Auditoria de dezembro de 2026
 
 Veja `docs/AUDITORIA_2026-12.md`. Resumo: os alertas de choque no exterior e a direção da abertura passaram a ser **contexto**, não entrada, porque quando aparecem o mercado já andou. O quadro Agora mostra primeiro o gap forte, depois o que está em observação e, por último, o contexto.
+
+## Correções de 30/12/2026 (Clear)
+
+- Terminal padrão: MetaTrader da Clear; se o caminho não existir, procura Clear e XP sozinho.
+- Certificado: quando o Windows não reconhece o certificado de um site (ex.: scanner de ações), só ESSE site passa a usar os certificados do certifi; os outros continuam com os do Windows (a troca global derrubava as notícias em computadores com antivírus que inspeciona HTTPS).
+- Agenda do Copom: o servidor do BC passou a responder 304 a um dos formatos de pedido; o painel tenta outros formatos da mesma série.

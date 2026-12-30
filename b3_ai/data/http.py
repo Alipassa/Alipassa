@@ -6,6 +6,7 @@ import json
 import ssl
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any, Optional
 
@@ -16,7 +17,9 @@ class DataError(RuntimeError):
     pass
 
 
-_CTX: Optional[ssl.SSLContext] = None        # contexto com os certificados do certifi, depois de uma falha de verificação
+# host → contexto com os certificados do certifi, só para os sites que falharam na verificação com os do Windows.
+# Os demais continuam com os certificados do Windows (que podem incluir o do antivírus que inspeciona HTTPS).
+_CTX: dict[str, ssl.SSLContext] = {}
 
 
 def _certifi_ctx() -> Optional[ssl.SSLContext]:
@@ -35,24 +38,28 @@ def _is_cert_error(e: Exception) -> bool:
 
 def fetch(url: str, data: Optional[bytes] = None, headers: Optional[dict[str, str]] = None,
           timeout: float = 20.0, retries: int = 2) -> str:
-    h = {"User-Agent": UA, "Accept": "*/*"}
+    h = {"User-Agent": UA, "Accept": "*/*", "Cache-Control": "no-cache"}
     h.update(headers or {})
     last: Exception = DataError("sem tentativa")
-    global _CTX
+    host = urllib.parse.urlsplit(url).hostname or ""
     for attempt in range(retries + 1):
         try:
-            req = urllib.request.Request(url, data=data, headers=h)
-            with urllib.request.urlopen(req, timeout=timeout, context=_CTX) as r:
+            u = url
+            if attempt and isinstance(last, DataError) and "HTTP 304" in str(last):
+                u = url + ("&" if "?" in url else "?") + f"_={int(time.time())}"     # cache intermediário respondeu 304
+            req = urllib.request.Request(u, data=data, headers=h)
+            with urllib.request.urlopen(req, timeout=timeout, context=_CTX.get(host)) as r:
                 return r.read().decode("utf-8", errors="replace")
         except urllib.error.HTTPError as e:
             last = DataError(f"HTTP {e.code} em {url.split('?')[0]}")
             if e.code in (400, 401, 403, 404):
                 break
         except Exception as e:  # noqa: BLE001 — rede: qualquer falha vira DataError
-            if _is_cert_error(e) and _CTX is None:
-                _CTX = _certifi_ctx()
-                if _CTX is not None:
-                    continue                              # tenta de novo na hora, com os certificados do certifi
+            if _is_cert_error(e) and host not in _CTX:
+                ctx = _certifi_ctx()
+                if ctx is not None:
+                    _CTX[host] = ctx
+                    continue                              # tenta de novo na hora, só este site, com os certificados do certifi
                 last = DataError(f"certificado do site não reconhecido pelo Windows em {url.split('?')[0]} — instale o "
                                  "pacote certifi (no Prompt: python -m pip install certifi) e reinicie o painel")
                 break
