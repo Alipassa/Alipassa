@@ -363,6 +363,15 @@ class AuditTest(unittest.TestCase):
         self.assertIn("comprovada", audit.verdict(0.54, 825))
         self.assertIn("não distinguível", audit.verdict(0.52, 800))
         self.assertIn("pior", audit.verdict(0.45, 2000))
+        # 12 horizontes testados juntos: 53,7 % em 825 e 52,3 % em 2035 passam sozinhos, mas não na correção
+        self.assertIn("indício", audit.verdict(0.537, 825, 12))
+        self.assertIn("indício", audit.verdict(0.523, 2035, 12))
+        self.assertIn("comprovada", audit.verdict(0.58, 825, 12))
+
+    def test_validado_exige_correcao_multiplos_testes(self):
+        self.assertFalse(M.classify(0.6, {"k": 0.5, "hit": 0.523, "n": 2035})["validado"])   # WDO 1 h da auditoria de 30/12
+        self.assertFalse(M.classify(0.6, {"k": 0.5, "hit": 0.537, "n": 825})["validado"])
+        self.assertTrue(M.classify(0.6, {"k": 0.5, "hit": 0.56, "n": 2000})["validado"])
 
 
 class MT5ExtrasTest(unittest.TestCase):
@@ -1017,7 +1026,8 @@ class SaudeTest(unittest.TestCase):
         return e
 
     def test_flags_strategy_only_when_bad_luck_is_unlikely(self):
-        ativos = {"WIN": {"gap": {"forte": {"acerto_bruto": 0.8}}}}
+        # o esperado do gap forte é a regra com alvo no histórico longo (aqui 80 %), não o recente (100 % em 4 casos)
+        ativos = {"WIN": {"gap": {"forte": {"acerto_bruto": 1.0, "n": 4}, "longo": {"alvo": {"acerto_bruto": 0.8, "n": 669}}}}}
         bad = [(0.75, 0)] * 6 + [(0.75, 1)] * 4               # gap forte: 4 de 10, teste prometia 80 %
         ok = [(0.8, 1)] * 8 + [(0.8, 0)] * 2                   # abertura: 8 de 10 com confiança de 80 %
         few = [(0.6, 1)] * 3
@@ -1028,6 +1038,10 @@ class SaudeTest(unittest.TestCase):
         self.assertEqual(R[("WIN", "Abertura")]["status"], "dentro do esperado")
         self.assertEqual(R[("WDO", "Abertura")]["status"], "poucos dados")
         self.assertEqual(R[("WIN", "Diário")]["n"], 0)
+        self.assertAlmostEqual(R[("WIN", "Gap sinal forte")]["esperado"], 0.8)
+        # sem o histórico longo, usa os ~60 % medidos em 21 anos
+        R2 = {(r["ativo"], r["horizonte"]): r for r in e.saude({"WIN": {"gap": {"forte": {"acerto_bruto": 1.0, "n": 4}}}})}
+        self.assertAlmostEqual(R2[("WIN", "Gap sinal forte")]["esperado"], 0.60)
 
 
 class StoriesTest(unittest.TestCase):
@@ -1271,6 +1285,22 @@ class CertFallbackTest(unittest.TestCase):
         self.assertIsNotNone(calls[1])          # segunda tentativa com contexto verificado (não desliga a verificação)
         self.assertEqual(calls[1].verify_mode, ssl.CERT_REQUIRED)
         self.assertIsNone(calls[2])             # os outros sites continuam com os certificados do Windows
+
+
+class CinzasTest(unittest.TestCase):
+    def test_quarta_de_cinzas_abre_13h(self):
+        from datetime import date, datetime, timezone
+        from b3_ai.data import calendar as c
+        from b3_ai.data.mt5 import MT5Feed
+        self.assertTrue(c.ash_wednesday(date(2027, 2, 10)))
+        self.assertFalse(c.ash_wednesday(date(2027, 2, 11)))
+        self.assertEqual(c.session_start_min(date(2027, 2, 10)), 13 * 60)
+        self.assertEqual(c.session_start_min(date(2027, 2, 11)), 9 * 60)
+        ts = lambda h, m, d=10: datetime(2027, 2, d, h + 3, m, tzinfo=timezone.utc).timestamp()   # hora de Brasília → UTC
+        self.assertFalse(MT5Feed.session_open(ts(10, 0)))        # 10h na Quarta de Cinzas: pregão ainda fechado (sem "DADOS PARADOS")
+        self.assertTrue(MT5Feed.session_open(ts(13, 30)))
+        self.assertTrue(MT5Feed.session_open(ts(10, 0, 11)))     # quinta-feira normal
+        self.assertTrue(c.is_holiday_eve(date(2027, 2, 5)))      # sexta antes do Carnaval
 
 
 class CalendarioCompileTest(unittest.TestCase):

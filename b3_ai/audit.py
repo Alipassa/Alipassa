@@ -26,11 +26,19 @@ def interval(p: float, n: int) -> tuple[float, float]:
     return p - h, p + h
 
 
-def verdict(p, n: int) -> str:
+def verdict(p, n: int, m: int = 1) -> str:
+    """`m` = quantos testes parecidos foram feitos juntos. Com m > 1, "comprovada" exige passar de 50 % com a correção de
+    Bonferroni; o que só passa sozinho vira "indício" (com 12 testes, ~1 passa por sorte de vez em quando)."""
     if p is None or not n:
         return "sem amostra"
     lo, hi = interval(p, n)
-    return "✅ vantagem comprovada" if lo > 0.5 else "❌ pior que o acaso" if hi < 0.5 else "⚪ não distinguível do acaso"
+    if hi < 0.5:
+        return "❌ pior que o acaso"
+    if lo <= 0.5:
+        return "⚪ não distinguível do acaso"
+    if m > 1 and p - M.Z_MULTI * math.sqrt(p * (1 - p) / n) <= 0.5:
+        return f"🟡 indício — não passa na correção para {m} testes"
+    return "✅ vantagem comprovada"
 
 
 def check_sources(engine: Engine) -> list[tuple[str, bool, str]]:
@@ -92,7 +100,7 @@ def run(engine: Engine) -> str:
             tot_n += n
             tot_h += round(p * n)
             conv = f"{ev['hit_conv'] * 100:.1f}% em {ev['n_conv']}" if ev.get("hit_conv") is not None else f"— ({ev['n_conv']} casos)"
-            L.append(f"| {k} | {name} | {n} | {round(p * n)} | **{p * 100:.1f}%** | {lo * 100:.1f}–{hi * 100:.1f}% | {verdict(p, n)} | {conv} |")
+            L.append(f"| {k} | {name} | {n} | {round(p * n)} | **{p * 100:.1f}%** | {lo * 100:.1f}–{hi * 100:.1f}% | {verdict(p, n, 12)} | {conv} |")
     if tot_n:
         L += ["", f"Total: {tot_h} acertos em {tot_n} previsões de direção ({tot_h / tot_n * 100:.1f}%)."]
     L += ["", "## 3. Faixa de preço de 80% — cobertura fora da amostra", "",
@@ -161,7 +169,7 @@ def run(engine: Engine) -> str:
           [f"| {x['ativo']} | {x['horizonte']} | {x['n']} | {x['acerto'] * 100:.0f}% |" for x in pl]) if pl else \
         ["Ainda sem previsões conferidas: o placar começa a encher depois do primeiro pregão com o painel ligado."]
     L += ["", "## Como ler", "",
-          "- **Direção**: só os horizontes com ✅ têm vantagem estatística; nos demais a probabilidade do painel fica perto de 50% de propósito.",
+          "- **Direção**: só os horizontes com ✅ têm vantagem estatística, já descontando que 12 horizontes são testados juntos. 🟡 indício = passa sozinho, mas não com essa correção: trate como cara ou coroa para entrar. Nos demais a probabilidade do painel fica perto de 50% de propósito.",
           "- **Faixa de 80%**: é a previsão mais confiável do sistema — use para alvo e stop.",
           "- **Choques**: relação medida no mesmo pregão; é o que dispara os alertas de 75% e 90%.",
           "- Acerto passado não garante acerto futuro; refaça esta auditoria de tempos em tempos.", ""]

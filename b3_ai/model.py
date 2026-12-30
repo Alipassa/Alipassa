@@ -106,9 +106,16 @@ def apply_model(model: dict, row: list[float]) -> dict:
             "drivers": [{"nome": nm, "efeito": round(c, 4)} for nm, c in contrib[:4] if abs(c) > 1e-4]}
 
 
+Z_MULTI = 2.64      # z para 5 % de erro no conjunto de 12 testes de direção (0,05/12, unilateral)
+
+
 def classify(p_up: float, ev: dict) -> dict:
     """Rótulo de decisão: só há viés quando a probabilidade se afasta de 50 % E o modelo provou algo fora da amostra."""
-    proven = bool(ev.get("k", 0) >= 0.15 and (ev.get("hit") or 0) > 0.515 and ev.get("n", 0) >= 100)
+    # "validado" = o acerto fora da amostra passa de 50 % com folga MESMO descontando que 12 horizontes (6 por ativo) são
+    # testados juntos (correção de Bonferroni: z ≈ 2,64 em vez de 1,96). Com o critério antigo (acerto > 51,5 %), um
+    # horizonte de cara ou coroa passava por sorte de vez em quando e podia virar 🚨 ALERTA.
+    n, hit = ev.get("n", 0) or 0, ev.get("hit") or 0
+    proven = bool(ev.get("k", 0) >= 0.15 and n >= 100 and hit - Z_MULTI * math.sqrt(max(hit * (1 - hit), 1e-9) / n) > 0.5)
     if p_up >= 0.60:
         label = "ALTA PROVÁVEL"
     elif p_up >= 0.55:

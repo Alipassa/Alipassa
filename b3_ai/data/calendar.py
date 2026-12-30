@@ -64,6 +64,16 @@ def is_b3_day(d: date) -> bool:
     return d.weekday() < 5 and d.isoformat() not in b3_holidays(d.year)
 
 
+def ash_wednesday(d: date) -> bool:
+    """Quarta-feira de Cinzas: a B3 só abre às 13h (pregão encurtado depois do Carnaval)."""
+    return d == _easter(d.year) - timedelta(days=46)
+
+
+def session_start_min(d: date) -> int:
+    """Minuto do dia (Brasília) em que o mini índice abre: 9h, ou 13h na Quarta-feira de Cinzas."""
+    return 13 * 60 if ash_wednesday(d) else 9 * 60
+
+
 def us_dst(d: "date | str") -> bool:
     """Horário de verão dos EUA: do 2º domingo de março ao 1º domingo de novembro (regra desde 2007).
     Feito à mão porque o Python no Windows não traz a base de fusos (zoneinfo precisa do pacote tzdata)."""

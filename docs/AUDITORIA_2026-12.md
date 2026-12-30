@@ -62,3 +62,16 @@ A ordem agora é a da auditoria:
 | — | Payroll e Fed 1 h errados no horário de verão dos EUA | Hora convertida de Nova York com a regra do horário de verão americano | `test_horario_de_verao_eua` |
 
 Observação: o projeto já tinha 74 testes automatizados; agora são 83.
+
+## Pente fino de 30/12/2026
+
+| Achado | Correção |
+|---|---|
+| Quarta-feira de Cinzas (B3 abre às 13h) não era tratada: "DADOS PARADOS" falso das 9h às 13h e sinal de gap num dia em que os gaps grandes devolveram só 4 de 12 vezes (2006–2023) | Pregão começa às 13h nesse dia; sem sinal de gap; aviso no painel e no Telegram |
+| "Validado" aceitava acerto > 51,5 % sem descontar que 12 horizontes são testados juntos (WDO 1 h passou com 52,3 %) | Correção de Bonferroni (z = 2,64). Na auditoria, o que passa só sozinho aparece como 🟡 indício |
+| Véspera de feriado/troca de contrato: o "Agora" dizia "sem sinal", mas o quadro do gap e a candidata Keltner ainda mostravam o gatilho | Os três quadros usam o mesmo motivo e ficam sem gatilho |
+| "Últimos ~14 meses: 100 %" vinha de 4 casos (e o período estava fixo no texto) | Acerto recente sempre com o número de casos; com menos de 20, "poucos casos: não conclua nada" |
+| Aviso 🎯 do gap e conferência ao vivo usavam o acerto recente (podia ser 100 % em 4 casos) | Usam a regra com alvo no histórico longo: 669 sinais, 60 % (≈ R$ 14 por contrato, não distinguível de zero) |
+| Na manhã da Quarta de Cinzas, "próxima abertura" apontava para quinta | Usa o horário de abertura do dia |
+
+Conferido e correto: feriados da B3 em 2027, vencimentos do mini índice (17/02, 14/04, 16/06, 18/08, 13/10, 15/12), horários do payroll/Fed com o horário de verão dos EUA, a conferência ao vivo do gap (mesma regra do teste: alvo, sem stop) e o painel só considerar o pregão aberto quando chega barra do dia.

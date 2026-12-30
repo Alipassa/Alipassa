@@ -115,7 +115,7 @@ class MT5Feed:
         from . import calendar as cal
         t = datetime.fromtimestamp(now if now is not None else time.time(), timezone.utc) - timedelta(hours=3)
         m = t.hour * 60 + t.minute
-        return cal.is_b3_day(t.date()) and 9 * 60 + 5 <= m <= 18 * 60 + 20
+        return cal.is_b3_day(t.date()) and cal.session_start_min(t.date()) + 5 <= m <= 18 * 60 + 20
 
     def _server_offset(self, now: Optional[float] = None) -> float:
         """Fuso do servidor do MetaTrader. Só é MEDIDO com o pregão aberto pelo relógio e um negócio de até ~3 min: fora disso o

@@ -511,8 +511,11 @@ class Engine:
             st_now["troca"] = brt(time.time()).strftime("%Y-%m-%d") in roll
             # véspera de feriado: em 21 anos o sinal forte acertou só ~36 % nesses dias (28 casos, ruim nos dois períodos)
             st_now["vespera_feriado"] = cal.is_holiday_eve(brt(time.time()).date())
+            # Quarta-feira de Cinzas: abre às 13h depois de 4 dias parado; em 18 anos os gaps grandes devolveram só 4 de 12 vezes
+            st_now["cinzas"] = cal.ash_wednesday(brt(time.time()).date())
             st_now["alvo_rs"] = abs(st_now["abertura"] - st_now["alvo"]) * simulate.POINT[k]
-            st_now["operar"] = bool(st_now["grande"] and st_now["contextos"] == 2 and not st_now["troca"] and not st_now["vespera_feriado"])
+            st_now["operar"] = bool(st_now["grande"] and st_now["contextos"] == 2 and not st_now["troca"] and not st_now["vespera_feriado"]
+                                  and not st_now["cinzas"])
             st_now["fraco"] = bool(st_now["grande"] and st_now["contextos"] == 1)
             if kc and st_now["lado"]:                # candidata EM OBSERVAÇÃO: abriu fora da banda diária, do lado do gap
                 op = st_now["abertura"]
@@ -533,11 +536,13 @@ class Engine:
                 out["pre"] = None
             if out["pre"]:
                 t = brt(time.time()).date()
-                nxt = t if (cal.is_b3_day(t) and brt(time.time()).hour < 9) else t + timedelta(days=1)
+                _n = brt(time.time())
+                nxt = t if (cal.is_b3_day(t) and _n.hour * 60 + _n.minute < cal.session_start_min(t)) else t + timedelta(days=1)
                 while not cal.is_b3_day(nxt):
                     nxt += timedelta(days=1)
                 out["pre"]["troca"] = nxt.isoformat() in roll       # próxima abertura é troca de contrato: gap artificial
                 out["pre"]["vespera_feriado"] = cal.is_holiday_eve(nxt)
+                out["pre"]["cinzas"] = cal.ash_wednesday(nxt)
         closes = dict(zip(d.dates, d.close))
         last_done = d.dates[-1] if complete else d.dates[-2]
         sess = {brt(x[0][0]).strftime("%Y-%m-%d"): x for x in M.sessions_gap(bars15, 2 * 3600) if x}
@@ -1121,18 +1126,23 @@ class Engine:
             hoje, hs = g.get("hoje"), g.get("historico") or {}
             if hoje and hoje.get("operar") and g.get("comprovado"):
                 lado = hoje["lado"]
-                hs = g.get("forte") if (g.get("forte") or {}).get("n") else hs
+                # números da REGRA que o painel opera (sinal forte com alvo no gap fechado, histórico longo); o recente
+                # entra só como complemento, sempre com o número de casos (com poucos casos ele chega a "100 %")
+                hs = ((g.get("longo") or {}).get("alvo") or {}) if ((g.get("longo") or {}).get("alvo") or {}).get("n") else hs
+                rec = g.get("forte") or {}
+                rec_txt = (f" Recente (intradiário deste computador): {rec['acerto_bruto'] * 100:.0f}% em {rec['n']} sinais"
+                           + (" — poucos casos, não conclua nada." if rec["n"] < 20 else ".")) if rec.get("n") else ""
                 al.append({"nivel": "ESTRATÉGIA", "lado": lado, "ativo": k, "prob": hs.get("acerto_bruto") or 0.0, "horizonte": "devolução de gap",
                            "titulo": f"{a['nome']}: gap grande de {hoje['gap_pct']:+.2f}% na abertura — devolução de gap aponta "
-                                     f"{'COMPRA' if lado > 0 else 'VENDA'} até o fechamento",
+                                     f"{'COMPRA' if lado > 0 else 'VENDA'}, alvo no gap fechado",
                            "texto": "SINAL FORTE: abriu fora da faixa de ontem e ontem fechou na mesma direção do gap. "
                                     f"Gap de {abs(hoje['z']):.1f} desvio: abriu em {hoje['abertura']:,.0f} contra {hoje['fech_ant']:,.0f} do fechamento "
                                     f"anterior. Entrada na abertura ou até 1 hora depois (o resultado histórico foi o mesmo); ALVO no gap fechado, {hoje['alvo']:,.0f} "
                                     f"(≈ R$ {hoje['alvo_rs']:,.0f} por contrato) — se não chegar, saída no fechamento; stop só de "
-                                    f"proteção em {hoje['stop_preco']:,.0f} (2 desvios diários, ≈ R$ {hoje['stop_rs']:,.0f} por contrato). Na simulação com custos: "
-                                    f"{hs['n']} operações, {hs['acerto_bruto'] * 100:.0f}% de acerto, média de R$ {hs['liq_medio']:,.2f} por contrato, "
-                                    f"pior queda acumulada de R$ {hs['pior_queda']:,.2f}. Sem stop, a perda num dia de tendência pode ser grande."
-                                    + self._long_note(g),
+                                    f"proteção em {hoje['stop_preco']:,.0f} (2 desvios diários, ≈ R$ {hoje['stop_rs']:,.0f} por contrato). Na simulação com custos "
+                                    f"(regra com alvo): {hs['n']} operações, {hs['acerto_bruto'] * 100:.0f}% de acerto, média de R$ {hs['liq_medio']:,.2f} por contrato, "
+                                    f"pior queda acumulada de R$ {hs['pior_queda']:,.2f} ({hs.get('veredito', '')}). Sem stop, a perda num dia de tendência pode ser grande."
+                                    + rec_txt,
                            "chave": f"{k}|gapfade|{a['data']}"})
         agenda = self._agenda(dd["WIN"])
         notes += agenda["erros"][:2]
@@ -1300,6 +1310,8 @@ class Engine:
             L += ["", "🔁 A abertura de hoje é troca de contrato do mini índice: o gap pode ser artificial — sem sinal de gap."]
         elif pre and pre.get("vespera_feriado"):
             L += ["", "🏖 Hoje é véspera de feriado: em 21 anos o gap forte acertou só ~36% nesses dias — sem sinal de gap."]
+        elif pre and pre.get("cinzas"):
+            L += ["", "🎭 Quarta-feira de Cinzas: a B3 abre às 13h e os gaps grandes devolveram só 4 de 12 vezes — sem sinal de gap."]
         elif pre and g.get("comprovado"):
             d = lambda v: f"{v:,.0f}".replace(",", ".")  # noqa: E731
             L += ["", f"🎯 Gap forte hoje: só se o mini índice abrir {'ACIMA' if pre['dia_de_alta'] else 'ABAIXO'} de {d(pre['gatilho'])} "
@@ -1535,8 +1547,10 @@ class Engine:
             if hz == "Gap + Keltner":
                 esp = simulate.KELTNER_TESTE["recente"]["acerto"]
             elif hz == "Gap sinal forte":
-                fo = (((ativos.get(k) or {}).get("gap") or {}).get("forte") or {})
-                esp = fo.get("acerto_bruto")
+                # a conferência ao vivo sai no alvo (gap fechado): compara com o acerto da MESMA regra no histórico longo
+                # (~60 %), não com o recente, que com poucos casos chega a 100 % e acusaria "abaixo do esperado" no 1º erro
+                gl = (((ativos.get(k) or {}).get("gap") or {}).get("longo") or {}).get("alvo") or {}
+                esp = gl.get("acerto_bruto") if gl.get("n") else 0.60
             else:
                 esp = st.mean([max(p, 1 - p) for p, _o in rows]) if rows else None
             r = {"ativo": k, "horizonte": hz, "n": n, "acertos": hits, "acerto": hits / n if n else None, "esperado": esp}
