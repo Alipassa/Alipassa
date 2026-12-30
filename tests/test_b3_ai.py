@@ -1231,6 +1231,41 @@ class AuditoriaCriticosTest(unittest.TestCase):
         self.assertFalse(cal.us_dst("2027-11-07"))
 
 
+class CertFallbackTest(unittest.TestCase):
+    def test_erro_de_certificado_tenta_com_certifi(self):
+        import ssl
+        import urllib.error
+        from b3_ai.data import http
+        calls = []
+
+        class R:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return b'{"ok": 1}'
+
+        def fake(req, timeout=None, context=None):
+            calls.append(context)
+            if context is None:
+                raise urllib.error.URLError(ssl.SSLCertVerificationError("CERTIFICATE_VERIFY_FAILED"))
+            return R()
+
+        orig, octx, ocf = http.urllib.request.urlopen, http._CTX, http._certifi_ctx
+        http.urllib.request.urlopen, http._CTX = fake, None
+        http._certifi_ctx = lambda: ssl.create_default_context()
+        try:
+            self.assertEqual(http.get_json("https://x/scan"), {"ok": 1})
+        finally:
+            http.urllib.request.urlopen, http._CTX, http._certifi_ctx = orig, octx, ocf
+        self.assertIsNone(calls[0])
+        self.assertIsNotNone(calls[1])          # segunda tentativa com contexto verificado (não desliga a verificação)
+        self.assertEqual(calls[1].verify_mode, ssl.CERT_REQUIRED)
+
+
 class TerminalPathTest(unittest.TestCase):
     def test_caminho_do_terminal(self):
         from b3_ai.data import mt5

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import ssl
 import time
 import urllib.error
 import urllib.request
@@ -15,21 +16,46 @@ class DataError(RuntimeError):
     pass
 
 
+_CTX: Optional[ssl.SSLContext] = None        # contexto com os certificados do certifi, depois de uma falha de verificação
+
+
+def _certifi_ctx() -> Optional[ssl.SSLContext]:
+    """Alguns Windows não têm o certificado intermediário de certos sites (ex.: scanner.tradingview.com) e a verificação
+    falha. A segunda tentativa usa a lista de autoridades do pacote certifi — a verificação continua LIGADA."""
+    try:
+        import certifi  # type: ignore
+    except ImportError:
+        return None
+    return ssl.create_default_context(cafile=certifi.where())
+
+
+def _is_cert_error(e: Exception) -> bool:
+    return isinstance(getattr(e, "reason", e), ssl.SSLCertVerificationError) or "CERTIFICATE_VERIFY_FAILED" in str(e)
+
+
 def fetch(url: str, data: Optional[bytes] = None, headers: Optional[dict[str, str]] = None,
           timeout: float = 20.0, retries: int = 2) -> str:
     h = {"User-Agent": UA, "Accept": "*/*"}
     h.update(headers or {})
     last: Exception = DataError("sem tentativa")
+    global _CTX
     for attempt in range(retries + 1):
         try:
             req = urllib.request.Request(url, data=data, headers=h)
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with urllib.request.urlopen(req, timeout=timeout, context=_CTX) as r:
                 return r.read().decode("utf-8", errors="replace")
         except urllib.error.HTTPError as e:
             last = DataError(f"HTTP {e.code} em {url.split('?')[0]}")
             if e.code in (400, 401, 403, 404):
                 break
         except Exception as e:  # noqa: BLE001 — rede: qualquer falha vira DataError
+            if _is_cert_error(e) and _CTX is None:
+                _CTX = _certifi_ctx()
+                if _CTX is not None:
+                    continue                              # tenta de novo na hora, com os certificados do certifi
+                last = DataError(f"certificado do site não reconhecido pelo Windows em {url.split('?')[0]} — instale o "
+                                 "pacote certifi (no Prompt: python -m pip install certifi) e reinicie o painel")
+                break
             last = DataError(f"{type(e).__name__}: {e} em {url.split('?')[0]}")
         time.sleep(0.6 * (attempt + 1))
     raise last
