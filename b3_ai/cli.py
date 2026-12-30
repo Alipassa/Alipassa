@@ -157,6 +157,32 @@ def cmd_fluxo(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_livro(args: argparse.Namespace) -> int:
+    """Testa se o livro de ofertas gravado pelo painel (+ fluxo de agressão) antecipa o próximo candle de 5 min, a próxima
+    hora ou um movimento brusco. Usa as barras de 1 min do MetaTrader."""
+    from . import livro
+    from .data import mt5 as mt5feed
+    feed = mt5feed.MT5Feed()
+    feed.connect()
+    try:
+        bars = {k: feed.bars(k, "1") for k in ("WIN", "WDO")}
+    finally:
+        feed.close()
+    res = []
+    for k in ("WIN", "WDO"):
+        r = livro.study(args.dados, k, bars[k])
+        livro.save_study(args.dados, r)
+        res.append(r)
+    text = livro.report(res)
+    os.makedirs(args.saida, exist_ok=True)
+    path = os.path.join(args.saida, "livro_" + datetime.now(tz=BRT).strftime("%Y%m%d_%H%M") + ".md")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    print(text)
+    print(f"\nestudo gravado em {path}")
+    return 0
+
+
 def cmd_fluxo_diag(args: argparse.Namespace) -> int:
     from . import fluxo
     from .data import mt5 as mt5feed
@@ -354,6 +380,9 @@ def main(argv: list[str] | None = None) -> int:
     fx.add_argument("--saida", default="relatorios")
     fx.add_argument("--dias", type=int, default=150, help="quantos dias corridos para trás buscar")
     fx.set_defaults(func=cmd_fluxo)
+    lv = sub.add_parser("livro", help="testa se o livro de ofertas gravado (+ fluxo) antecipa o movimento")
+    lv.add_argument("--saida", default="relatorios")
+    lv.set_defaults(func=cmd_livro)
     fd = sub.add_parser("fluxo-diagnostico", help="mostra o que o MetaTrader entrega de negócios do mini índice (para o estudo do fluxo)")
     fd.add_argument("--saida", default="relatorios")
     fd.set_defaults(func=cmd_fluxo_diag)

@@ -37,7 +37,8 @@ CANDIDATES = {"WIN": ["WIN@", "WIN$N", "WIN$", "WIN@N", "WIN$D", "WINFUT"], "WDO
 EXTRAS = {"IBOV": ["IBOV"], "DI": ["DI1@", "DI1$N", "DI1$", "DI1@N"]}      # procurados sozinhos; os demais só por MT5_<ATIVO>
 TF = {"1D": "TIMEFRAME_D1", "5": "TIMEFRAME_M5", "15": "TIMEFRAME_M15", "1": "TIMEFRAME_M1"}
 BARS = {"1D": 1800, "5": 20000, "15": 12000, "1": 99000}
-TF_CICLO = ("1D", "5", "15")      # lidos a cada ciclo; o de 1 min só no estudo diário do ⚡ e no pré-aviso (poucas barras)      # 1 min: ~8 meses, para o estudo do movimento brusco       # o terminal entrega muito mais histórico intraday que o feed público
+TF_CICLO = ("1D", "5", "15")
+MES_COD = dict(zip(range(1, 13), "FGHJKMNQUVXZ"))     # código de vencimento da B3 (F = jan ... Z = dez)      # lidos a cada ciclo; o de 1 min só no estudo diário do ⚡ e no pré-aviso (poucas barras)      # 1 min: ~8 meses, para o estudo do movimento brusco       # o terminal entrega muito mais histórico intraday que o feed público
 
 
 # Terminais conhecidos, na ordem de preferência (o primeiro que existir no computador é usado quando MT5_PATH não aponta
@@ -303,6 +304,59 @@ class MT5Feed:
             return None
         try:
             return live.update(self.mt5, self._contract_today(), time.time(), self.offset_h)
+        finally:
+            self.lock.release()
+
+    def contract(self, key: str) -> str:
+        """Contrato em negociação (o de maior volume ontem/hoje): WIN = vencimentos pares; WDO = mês atual e os 2 seguintes."""
+        if key == "WIN":
+            return self._contract_today()
+        from datetime import date
+        today = date.today()
+        cache = getattr(self, "_ctk", {})
+        if cache.get(key, (None,))[0] == today.isoformat():
+            return cache[key][1]
+        cands = []
+        y, m = today.year, today.month
+        for _ in range(3):
+            cands.append(f"{key}{MES_COD[m]}{y % 100:02d}")
+            y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+        best, best_v = self.symbols.get(key, ""), -1.0
+        for sym in cands:
+            if not self.mt5.symbol_select(sym, True):
+                continue
+            r = self.mt5.copy_rates_from_pos(sym, self.mt5.TIMEFRAME_D1, 0, 2)
+            v = float(r[-1]["real_volume"]) if r is not None and len(r) else 0.0
+            if v > best_v:
+                best, best_v = sym, v
+        cache[key] = (today.isoformat(), best)
+        self._ctk = cache
+        return best
+
+    def book(self, key: str) -> Optional[dict]:
+        """Livro de ofertas (profundidade) do contrato em negociação: {"simbolo", "compra": [(preço, qtd)...] do melhor para
+        o pior, "venda": [...]}. Só LÊ o livro; nada é enviado. None se o terminal não entrega profundidade."""
+        if not self.connected or not self.lock.acquire(timeout=1.0):
+            return None
+        try:
+            sym = self.contract(key)
+            subs = getattr(self, "_book_subs", set())
+            if sym not in subs:
+                if not self.mt5.market_book_add(sym):
+                    return None
+                subs.add(sym)
+                self._book_subs = subs
+            rows = self.mt5.market_book_get(sym)
+            if not rows:
+                return None
+            buy_t = {getattr(self.mt5, "BOOK_TYPE_BUY", 2), getattr(self.mt5, "BOOK_TYPE_BUY_MARKET", 4)}
+            sell_t = {getattr(self.mt5, "BOOK_TYPE_SELL", 1), getattr(self.mt5, "BOOK_TYPE_SELL_MARKET", 3)}
+            vol = lambda r: float(getattr(r, "volume_dbl", 0) or getattr(r, "volume", 0) or 0)  # noqa: E731
+            compra = sorted(((float(r.price), vol(r)) for r in rows if r.type in buy_t and r.price), key=lambda x: -x[0])
+            venda = sorted(((float(r.price), vol(r)) for r in rows if r.type in sell_t and r.price), key=lambda x: x[0])
+            return {"simbolo": sym, "compra": compra, "venda": venda} if compra and venda else None
+        except Exception:  # noqa: BLE001
+            return None
         finally:
             self.lock.release()
 

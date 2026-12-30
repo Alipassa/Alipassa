@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from typing import Optional
 
 from . import alerts, analogs, bc_watch, fluxo, market_b3, model as M, news_ai, opinion, patterns, simulate, stats as st, technical as T
-from . import brusco
+from . import brusco, livro
 from .data import bcb, calendar as cal, focus, mt5 as mt5feed, mt5_calendar as mcal, news, tradingview as tv, yahoo
 from .data.http import DataError
 from .memory import Memory
@@ -23,9 +23,9 @@ DAILY_BARS = 1800
 INTRA_BARS = 5000
 ES = BY_KEY["ES"].tv
 SOM_NIVEIS = ("tudo", "importantes", "desligado")
-FEED_IMPORTANTE = {"ESTRATÉGIA", "BANCO CENTRAL", "MOVIMENTO BRUSCO", "RISCO DE BRUSCO", "DADO DIVULGADO", "ALERTA"}
+FEED_IMPORTANTE = {"ESTRATÉGIA", "BANCO CENTRAL", "MOVIMENTO BRUSCO", "RISCO DE BRUSCO", "LIVRO + FLUXO", "DADO DIVULGADO", "ALERTA"}
 FEED_ICONE = {"CONTEXTO": "🌐", "ALERTA": "🚨", "ATENÇÃO": "⚠️", "AGENDA": "📅", "REVERSÃO": "🔄", "ESTRATÉGIA": "🎯", "BANCO CENTRAL": "🏦",
-              "MOVIMENTO BRUSCO": "⚡", "RISCO DE BRUSCO": "⚡", "DADO DIVULGADO": "📊", "NOTÍCIA": "📰"}
+              "MOVIMENTO BRUSCO": "⚡", "RISCO DE BRUSCO": "⚡", "LIVRO + FLUXO": "📖", "DADO DIVULGADO": "📊", "NOTÍCIA": "📰"}
 WEEKDAYS = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
 
 
@@ -118,6 +118,8 @@ class Engine:
         self.brusco: dict = {}          # estudo do ⚡ no histórico de 1 min do MetaTrader (refeito 1× por dia)
         self._brusco_dia = ""
         self.brusco_risco: dict = {}
+        self.livro_rec = livro.Recorder(self.data_dir)
+        self._fl15: Optional[float] = None
         self._vol15: dict = {}
         self._mt5_paths: Optional[dict] = None
         self.with_news = with_news
@@ -851,6 +853,38 @@ class Engine:
                 "r2": res["r2"], "fatores": rows, "pos_fechamento": fresh,
                 "pos_fechamento_total": sum(f["contrib"] for f in fresh), "leitura": leitura, "data": d.dates[-1]}
 
+    def livro_poll(self, now: Optional[float] = None) -> None:
+        """Chamado a cada ~10 s pelo laço de negócios: lê o livro de WIN e WDO (só leitura) e grava por minuto."""
+        now = now or time.time()
+        if self.mt5 is None or not mt5feed.MT5Feed.session_open(now):
+            return
+        for k in TARGETS:
+            try:
+                s = livro.summarize(self.mt5.book(k) or {}, k)
+            except Exception:  # noqa: BLE001
+                s = None
+            if s:
+                self.livro_rec.add(k, now, s)
+
+    def _livro_state(self) -> dict:
+        out = {}
+        if self.mt5 is None:
+            return out
+        for k in TARGETS:
+            est = livro.load_study(self.data_dir, k)
+            h = self.livro_rec.history(k)
+            sig = None
+            try:
+                sig = livro.live_signal(est, k, self.livro_rec, self._fl15 if k == "WIN" else None)
+            except Exception:  # noqa: BLE001
+                pass
+            out[k] = {"agora": self.livro_rec.last.get(k), "dias": self.livro_rec.dias(), "dias_min": livro.DIAS_MIN,
+                      "minutos": [{"ts": r["ts"], "imb5": r["imb5"], "imb10": r["imb10"], "mid": r["mid"]} for r in h[-120:]],
+                      "estudo": {x: est.get(x) for x in ("veredito", "dias", "periodo", "gerado", "testadas")} if est else None,
+                      "aprovadas": [{x: r[x] for x in ("fator", "alvo", "sentido", "teste")} for r in (est or {}).get("aprovadas", [])],
+                      "sinal": sig}
+        return out
+
     def brusco_tick(self, k: str, now: Optional[float] = None) -> bool:
         """A CADA SEGUNDO (chamado pelo laço de negócios do servidor): preço de agora × 15 min atrás, pelos negócios do
         MetaTrader, e o volume dos últimos 15 min da leitura mais recente. True quando um pré-aviso NOVO acabou de ligar."""
@@ -1260,7 +1294,17 @@ class Engine:
                        "titulo": f"{TARGETS[k].name}: risco elevado de movimento brusco nos próximos 15 min "
                                  f"({r['chance'] * 100:.0f}% no histórico, {r['razao']:.1f}x o normal)",
                        "texto": r["texto"], "chave": f"{k}|riscobrusco|{int(r.get('desde', now))}"})
-        prio = {"ESTRATÉGIA": 0, "BANCO CENTRAL": 1, "MOVIMENTO BRUSCO": 1, "RISCO DE BRUSCO": 1, "DADO DIVULGADO": 1, "ALERTA": 2, "AGENDA": 3, "CONTEXTO": 5}
+        state["livro"] = self._livro_state()
+        for k, L in state["livro"].items():
+            sg = L.get("sinal")
+            if sg and is_open:
+                al.append({"nivel": "LIVRO + FLUXO", "lado": sg["lado"], "ativo": k, "prob": sg["regra"]["teste"]["acerto"],
+                           "horizonte": sg["regra"]["alvo"], "titulo": f"{TARGETS[k].name}: livro de ofertas → {'COMPRA' if sg['lado'] > 0 else 'VENDA'} "
+                                                                     f"({sg['regra']['alvo']})",
+                           "texto": sg["texto"] + ". Regra aprovada no teste com os seus pregões gravados; probabilidade, não garantia. "
+                                                  "Nenhuma ordem é enviada.",
+                           "chave": f"{k}|livro|{int(time.time() // 300)}"})
+        prio = {"ESTRATÉGIA": 0, "BANCO CENTRAL": 1, "MOVIMENTO BRUSCO": 1, "RISCO DE BRUSCO": 1, "LIVRO + FLUXO": 1, "DADO DIVULGADO": 1, "ALERTA": 2, "AGENDA": 3, "CONTEXTO": 5}
         al.sort(key=lambda x: (prio.get(x["nivel"], 4), -x["prob"]))
         state["bc_eventos"] = self.mem.bc_events(15)
         state["bc_resumo"] = bc_watch.summary(self.mem.bc_events(500))
@@ -1349,8 +1393,8 @@ class Engine:
         threading.Thread(target=play, name="b3-ai-som", daemon=True).start()
 
     # Telegram: os avisos que valem a pena receber no celular (os de vantagem medida e os de risco), e um resumo antes da abertura.
-    TG_NIVEIS = {"ESTRATÉGIA": "🎯", "BANCO CENTRAL": "🏦", "MOVIMENTO BRUSCO": "⚡", "RISCO DE BRUSCO": "⚡", "DADO DIVULGADO": "📊",
-                 "ALERTA": "🚨"}
+    TG_NIVEIS = {"ESTRATÉGIA": "🎯", "BANCO CENTRAL": "🏦", "MOVIMENTO BRUSCO": "⚡", "RISCO DE BRUSCO": "⚡", "LIVRO + FLUXO": "📖",
+                 "DADO DIVULGADO": "📊", "ALERTA": "🚨"}
 
     def _telegram(self, al: list[dict], ativos: dict, agenda: dict, now: float, is_open: bool) -> None:
         if not all(alerts.telegram_config()):
@@ -1534,6 +1578,13 @@ class Engine:
             return out
         bk = live.pop("buckets")
         out.update(live)
+        try:                                     # saldo dos últimos 15 min (3 blocos FECHADOS de 5 min), para o livro + fluxo
+            done = [b for b in bk if b["m"] + 5 <= live["minuto"]][-3:]
+            sal = [((b.get("vb") or 0) - (b.get("vs") or 0)) / ((b.get("vb") or 0) + (b.get("vs") or 0)) for b in done
+                   if (b.get("vb") or 0) + (b.get("vs") or 0)]
+            self._fl15 = st.mean(sal) if len(sal) == 3 else None
+        except Exception:  # noqa: BLE001
+            self._fl15 = None
         if time.time() - getattr(self, "_flow_saved", 0) > 600 or live["minuto"] >= fluxo.FECHA:
             self._flow_saved = time.time()                    # guarda o dia a cada 10 min (e no fim do pregão)
             fluxo.save_live(self.data_dir, self._live_flow.day, live.get("simbolo", ""), live.get("lado"), bk)

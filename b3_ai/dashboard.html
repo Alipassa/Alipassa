@@ -181,6 +181,7 @@ footer{margin-top:20px;color:var(--muted);font-size:12px}
     <div id="rkOut" class="small" style="margin-top:10px"></div>
   </div>
   <div class="card"><h2>Fluxo de agressão — mini índice</h2><div id="opFx" class="small"></div></div>
+  <div class="card"><h2>Livro de ofertas</h2><div id="opLivro" class="small"></div></div>
   <div class="card"><h2>Ações que puxam o mini índice</h2><div id="opPux" class="small"></div></div>
   <div class="card"><h2>Dias parecidos com hoje — mini índice</h2><div id="opPar" class="small"></div></div>
   <div class="card"><h2>Hoje — agenda e avisos que valem</h2><div id="opHoje" class="small"></div></div>
@@ -214,6 +215,8 @@ footer{margin-top:20px;color:var(--muted);font-size:12px}
     <div class="small" id="gapBox"></div>
     <h3>Fluxo de agressão (times &amp; trades)</h3>
     <div class="small" id="fxBox"></div>
+    <h3>Livro de ofertas (profundidade)</h3>
+    <div class="small" id="livroBox"></div>
     <h3>Ações que puxam o índice</h3>
     <div class="small" id="puxBox"></div>
     <h3>Dias parecidos com hoje</h3>
@@ -472,6 +475,7 @@ function render(){
   $("parBox").innerHTML=renderParecidos();$("opPar").innerHTML=renderParecidos();
   $("puxBox").innerHTML=renderPux();$("opPux").innerHTML=renderPux();
   $("fxBox").innerHTML=renderFx();$("opFx").innerHTML=renderFx();
+  {const lv=renderLivro();$("livroBox").innerHTML=lv;$("opLivro").innerHTML=lv;}
   renderAgora(); renderAlerts(); renderNov(); renderOp(); renderSynth(); renderAI(); renderBC(); renderAgenda(); renderAnalysts();
   renderNews(); renderIntl(); renderB3Summary();
   $("foot").textContent=S.aviso_legal;
@@ -598,7 +602,7 @@ function renderOp(){
     return `<h3>${esc(A.nome)} ${fzChip(FZ)}</h3><div class="opbig" style="${FZ.k==="flat"?"filter:grayscale(1);opacity:.6":""}"><div style="background:var(--up-bg)"><span class="up small">▲ ALTA</span><b class="up">${Math.round(R.p_alta*100)}%</b></div><div style="background:var(--down-bg)"><span class="down small">▼ QUEDA</span><b class="down">${Math.round(R.p_queda*100)}%</b></div></div>
       <div class="small muted">${R.validado?"✔ validado":"⚪ não validado"}${R.oos_acerto!=null?" · acerto medido "+nf(R.oos_acerto*100,0)+"%":""}${R.oos_n?" em "+nf(R.oos_n)+" previsões":""}${R.oos_acerto_conv!=null?" · "+nf(R.oos_acerto_conv*100,0)+"% quando passa de 55/45":""}</div>`}).join("");
   const ev=((S.agenda||{}).eventos||[]).filter(e=>e.dias<=1&&(e.impacto==="alto"||e.impacto==="muito alto"));
-  const av=(S.alertas||[]).filter(a=>["BANCO CENTRAL","MOVIMENTO BRUSCO","RISCO DE BRUSCO","DADO DIVULGADO","ALERTA","CONTEXTO"].includes(a.nivel));
+  const av=(S.alertas||[]).filter(a=>["BANCO CENTRAL","MOVIMENTO BRUSCO","RISCO DE BRUSCO","LIVRO + FLUXO","DADO DIVULGADO","ALERTA","CONTEXTO"].includes(a.nivel));
   $("opHoje").innerHTML=renderAssuntos(S.noticias,4)+(ev.length?"<ul class='read'>"+ev.slice(0,8).map(e=>`<li><b>${esc(e.quando)}</b> ${esc(e.hora||"")} · ${esc(e.evento)} <span class="faint">(${esc(e.impacto)})</span></li>`).join("")+"</ul>":"<p class='muted'>Nenhum evento de impacto alto hoje ou amanhã.</p>")+
     (av.length?"<h3>Avisos agora</h3><ul class='read'>"+av.map(a=>`<li><b class="${cls(a.lado)}">${esc(a.nivel)}</b> · ${esc(a.titulo)}</li>`).join("")+"</ul>":"<p class='muted'>Sem choque, intervenção do Banco Central ou dado divulgado agora.</p>")+
     `<p class="muted">Ficam fora desta tela as previsões de 5 min a 1 hora, os extremos, o MACD e as médias: no teste, não tiveram vantagem. Estão no painel completo.</p>`;
@@ -732,6 +736,27 @@ function gapBloq(X){if(!X)return "";
   if(X.vespera_feriado)return "véspera de feriado: em 21 anos o gap forte acertou só ~36% nesses dias";
   if(X.cinzas)return "Quarta-feira de Cinzas: a B3 abre às 13h e os gaps grandes devolveram só 4 de 12 vezes";
   return "";}
+// livro de ofertas do ativo selecionado: desequilíbrio compra × venda, paredes, linha do desequilíbrio e situação do teste
+function renderLivro(){const L=(S.livro||{})[asset];
+  if(!L)return '<span class="muted">O livro de ofertas vem do MetaTrader: abra o painel pelo rodar_painel_tempo_real_MT5.bat.</span>';
+  const A=L.agora,d=dec(),bar=(v,t)=>{const w=Math.min(50,Math.abs(v)*50);return `<div style="display:flex;align-items:center;gap:8px;margin:3px 0"><span style="width:92px" class="faint">${t}</span><div style="flex:1;position:relative;height:12px;background:var(--line,#8883);border-radius:6px"><div style="position:absolute;top:0;bottom:0;${v>=0?"left:50%":"right:50%"};width:${w}%;background:var(${v>=0?"--up":"--down"});border-radius:6px"></div><div style="position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--faint)"></div></div><b class="${v>=0?"up":"down"}" style="width:64px;text-align:right">${v>=0?"+":""}${nf(v*100,0)}%</b></div>`};
+  let h="";
+  if(A&&Date.now()/1000-A.ts<120){
+    h+=`<div class="small faint">${esc(A.simbolo||"")} · melhor compra <b>${nf(A.bid,d)}</b> · melhor venda <b>${nf(A.ask,d)}</b> · atualizado às ${hhmm(A.ts)}</div>`+
+      bar(A.imb1,"1º nível")+bar(A.imb5,"5 níveis")+bar(A.imb10,"10 níveis")+
+      `<div class="small" style="margin-top:4px">Verde: mais ordens de COMPRA paradas; vermelho: mais de VENDA. `+
+      [["parede_compra","compra","up"],["parede_venda","venda","down"]].map(([k,n,c])=>{const w=A[k];return w&&w.vezes>=3?`Parede de ${n}: <b class="${c}">${nf(w.qtd,0)}</b> em ${nf(w.preco,d)} (${nf(w.vezes,1)}x o normal, ${w.dist} tick${w.dist===1?"":"s"} do preço). `:""}).join("")+`</div>`;
+    const M=L.minutos||[];
+    if(M.length>5){const W=520,H=60,mx=M.length-1,xs=i=>i/mx*W,ys=v=>H/2-v*H/2;
+      h+=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:60px;margin-top:4px"><line x1="0" x2="${W}" y1="${H/2}" y2="${H/2}" stroke="currentColor" opacity=".25" stroke-dasharray="3 3"/>`+
+        `<polyline fill="none" stroke="var(--accent)" stroke-width="1.5" points="${M.map((r,i)=>xs(i)+","+ys(r.imb5)).join(" ")}"/></svg><div class="small faint">Desequilíbrio dos 5 níveis, minuto a minuto (acima da linha: mais compra parada).</div>`;}
+  }else h+='<div class="muted small">Sem leitura do livro agora (pregão fechado, ou a corretora não entrega a profundidade deste contrato).</div>';
+  const E=L.estudo;
+  if(L.sinal)h+=`<p style="margin:6px 0"><b class="${L.sinal.lado>0?"up":"down"}">📖 ${L.sinal.lado>0?"▲ COMPRA":"▼ VENDA"}: ${esc(L.sinal.texto)}</b></p>`;
+  else if(L.aprovadas&&L.aprovadas.length)h+=`<p class="small" style="margin:6px 0">📖 ${L.aprovadas.length} regra(s) aprovada(s) no teste; nenhuma ligada agora.</p>`;
+  h+=`<p class="small muted" style="margin:6px 0 0">Teste “o livro + fluxo antecipa o movimento?”: <b>${E&&E.veredito?esc(E.veredito):`gravando: ${L.dias} de ${L.dias_min} pregões`}</b>`+
+     `${E&&E.gerado?` (rodado em ${esc(E.gerado)})`:""}. Com ${L.dias_min} pregões gravados, rode o <b>estudo_livro.bat</b>. Até lá, o livro é só contexto: ordens paradas podem ser canceladas a qualquer momento.</p>`;
+  return h}
 function renderFx(){
   const X=S.ativos.WIN&&S.ativos.WIN.fluxo;if(!X)return'<span class="muted">—</span>';
   const E=X.estudo,ER=E&&E.escolhida,sg=v=>(v>0?"+":"")+nf(v,0),L=[];
@@ -773,10 +798,10 @@ function renderSaude(){
   return `<h3>Conferência ao vivo × teste</h3><table class="small" style="width:100%"><tbody>`+R.map(r=>`<tr><td>${ic(r)} ${esc(r.horizonte)} · ${esc(r.ativo)}</td><td class="${r.nivel<0?"down":r.nivel>0?"up":"muted"}">${esc(r.status)}</td><td class="muted">${esc(r.texto)}</td></tr>`).join("")+
     `</tbody></table><p class="small faint">Compara as últimas ${R[0]?20:""} previsões conferidas com o acerto que o teste prometia. Só acusa problema quando acertar tão pouco por azar seria muito improvável (menos de 5%).</p>`}
 function renderAlerts(){
-  const OPN=["ALERTA","ESTRATÉGIA","BANCO CENTRAL","MOVIMENTO BRUSCO","RISCO DE BRUSCO","DADO DIVULGADO"];
+  const OPN=["ALERTA","ESTRATÉGIA","BANCO CENTRAL","MOVIMENTO BRUSCO","RISCO DE BRUSCO","LIVRO + FLUXO","DADO DIVULGADO"];
   const A=(S.alertas||[]).filter(a=>!opMode||OPN.includes(a.nivel)),L=S.limiares||{alerta:.9,atencao:.75};
   const open=new Set([...document.querySelectorAll("#alerts details[open]")].map(e=>e.dataset.k));
-  $("alerts").innerHTML=A.map(a=>`<div class="alert ${a.lado>0?"u":a.lado<0?"d":"n"} ${["ALERTA","ESTRATÉGIA","BANCO CENTRAL","MOVIMENTO BRUSCO","RISCO DE BRUSCO","DADO DIVULGADO"].includes(a.nivel)?"hot":""}" role="alert"><span class="ic">${a.nivel==="ALERTA"?"🚨":a.nivel==="AGENDA"?"📅":a.nivel==="REVERSÃO"?"🔄":a.nivel==="ESTRATÉGIA"?"🎯":a.nivel==="BANCO CENTRAL"?"🏦":a.nivel==="MOVIMENTO BRUSCO"||a.nivel==="RISCO DE BRUSCO"?"⚡":a.nivel==="DADO DIVULGADO"?"📊":a.nivel==="CONTEXTO"?"🌐":"⚠️"}</span><details data-k="${esc(a.chave)}" ${open.has(a.chave)||a.nivel==="ESTRATÉGIA"?"open":""}><summary><b class="${a.lado>0?"up":a.lado<0?"down":""}">${esc(a.nivel)} · ${a.lado>0?"▲ ":a.lado<0?"▼ ":""}${esc(a.titulo)}</b></summary><div class="small">${esc(a.texto)}${a.lado&&a.nivel!=="CONTEXTO"?" Probabilidade histórica, não garantia.":""}</div></details></div>`).join("");
+  $("alerts").innerHTML=A.map(a=>`<div class="alert ${a.lado>0?"u":a.lado<0?"d":"n"} ${["ALERTA","ESTRATÉGIA","BANCO CENTRAL","MOVIMENTO BRUSCO","RISCO DE BRUSCO","LIVRO + FLUXO","DADO DIVULGADO"].includes(a.nivel)?"hot":""}" role="alert"><span class="ic">${a.nivel==="ALERTA"?"🚨":a.nivel==="AGENDA"?"📅":a.nivel==="REVERSÃO"?"🔄":a.nivel==="ESTRATÉGIA"?"🎯":a.nivel==="BANCO CENTRAL"?"🏦":a.nivel==="MOVIMENTO BRUSCO"||a.nivel==="RISCO DE BRUSCO"?"⚡":a.nivel==="LIVRO + FLUXO"?"📖":a.nivel==="DADO DIVULGADO"?"📊":a.nivel==="CONTEXTO"?"🌐":"⚠️"}</span><details data-k="${esc(a.chave)}" ${open.has(a.chave)||a.nivel==="ESTRATÉGIA"?"open":""}><summary><b class="${a.lado>0?"up":a.lado<0?"down":""}">${esc(a.nivel)} · ${a.lado>0?"▲ ":a.lado<0?"▼ ":""}${esc(a.titulo)}</b></summary><div class="small">${esc(a.texto)}${a.lado&&a.nivel!=="CONTEXTO"?" Probabilidade histórica, não garantia.":""}</div></details></div>`).join("");
   document.title=(A.some(a=>a.nivel==="ALERTA")?"🚨 ALERTA · ":"")+"B3 AI — Mini Índice";
   A.filter(a=>(["ALERTA","REVERSÃO","ESTRATÉGIA","BANCO CENTRAL","MOVIMENTO BRUSCO","DADO DIVULGADO"].includes(a.nivel)||(a.nivel==="AGENDA"&&a.chave.startsWith("cal|antes")))&&!seenAlerts.has(a.chave)).forEach(a=>{seenAlerts.add(a.chave)});   // som e notificação agora saem da lista de novidades
   $("btnNotif").title=`Alerta a partir de ${Math.round(L.alerta*100)}% · atenção a partir de ${Math.round(L.atencao*100)}%`+(L.telegram?" · Telegram ativo":" · Telegram não configurado");

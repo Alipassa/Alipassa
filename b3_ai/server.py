@@ -42,7 +42,14 @@ class Service:
     def tick_loop(self) -> None:
         """Preço ao vivo: lê só o último negócio de WIN e WDO a cada segundo, sem esperar o ciclo completo de cálculo."""
         feed = self.engine.mt5
+        n = 0
         while feed is not None:
+            n += 1
+            if n % 10 == 0:                                      # livro de ofertas: lido a cada ~10 s e gravado por minuto
+                try:
+                    self.engine.livro_poll()
+                except Exception:  # noqa: BLE001
+                    pass
             try:
                 t = feed.ticks()
                 if t:

@@ -1363,6 +1363,79 @@ class BruscoTest(unittest.TestCase):
         self.assertFalse(e.brusco_tick("WIN", t0 + 901))               # o mesmo episódio não dispara de novo
 
 
+class LivroTest(unittest.TestCase):
+    def test_resumo_de_uma_leitura(self):
+        from b3_ai import livro
+        bk = {"simbolo": "WING27", "compra": [(170000, 50), (169995, 40), (169990, 400), (169985, 30), (169980, 30)],
+              "venda": [(170005, 10), (170010, 20), (170015, 20), (170020, 30), (170025, 20)]}
+        s = livro.summarize(bk, "WIN")
+        self.assertAlmostEqual(s["imb1"], (50 - 10) / 60)
+        self.assertAlmostEqual(s["imb5"], (550 - 100) / 650)
+        self.assertEqual(s["parede_compra"]["preco"], 169990)
+        self.assertEqual(s["parede_compra"]["dist"], 2)            # 2 ticks de 5 pontos abaixo da melhor compra
+        self.assertGreater(s["parede_compra"]["vezes"], 10)
+
+    def _grava(self, d, dias, efeito, seed):
+        """Grava `dias` pregões de livro (1 linha por minuto) e devolve barras de 1 min em que o desequilíbrio dos últimos
+        5 min empurra (efeito > 0) ou não (efeito = 0) o próximo candle de 5 min."""
+        import random
+        from datetime import datetime, timezone, timedelta
+        from b3_ai import livro
+        rnd, bars, p = random.Random(seed), [], 170000.0
+        rec = livro.Recorder(d)
+        for dia in range(dias):
+            t0 = datetime(2027, 1, 4, 12, 0, tzinfo=timezone.utc) + timedelta(days=dia)
+            imb = 0.0
+            push = 0.0
+            for i in range(480):
+                ts = (t0 + timedelta(minutes=i)).timestamp()
+                if i % 5 == 0:
+                    push = efeito * imb                          # o desequilíbrio do bloco anterior move o próximo
+                    imb = max(-1, min(1, rnd.gauss(0, 0.4)))
+                r = push * 4 + rnd.gauss(0, 6)
+                o, p = p, p + r
+                bars.append((ts, o, max(o, p), min(o, p), p, 100.0))
+                rec.add("WIN", ts + 1, {"bid": p - 2.5, "ask": p + 2.5, "mid": p, "imb1": imb, "imb5": imb, "imb10": imb,
+                                        "parede_compra": None, "parede_venda": None, "simbolo": "WING27"})
+            rec.add("WIN", (t0 + timedelta(minutes=481)).timestamp(), {"bid": p, "ask": p, "mid": p, "imb1": 0, "imb5": 0, "imb10": 0,
+                                                                     "parede_compra": None, "parede_venda": None})
+        return bars
+
+    def test_estudo_aprova_quando_o_livro_antecipa_e_recusa_no_ruido(self):
+        import tempfile
+        from b3_ai import livro
+        with tempfile.TemporaryDirectory() as d:
+            bars = self._grava(d, 35, efeito=1.0, seed=11)
+            self.assertEqual(len(livro.days_available(d, "WIN")), 35)
+            r = livro.study(d, "WIN", bars)
+            self.assertTrue(any(x["ak"] == "c5" and x["sentido"] == "seguir" for x in r["aprovadas"]), r["veredito"])
+        with tempfile.TemporaryDirectory() as d:
+            r = livro.study(d, "WIN", self._grava(d, 35, efeito=0.0, seed=12))
+            self.assertFalse([x for x in r["aprovadas"] if x["ak"] != "brusco"], r["veredito"])
+        with tempfile.TemporaryDirectory() as d:
+            r = livro.study(d, "WIN", self._grava(d, 10, efeito=1.0, seed=13))
+            self.assertIn("gravando: 10 de 30", r["veredito"])
+
+    def test_mt5_le_o_livro_do_contrato(self):
+        from b3_ai.data.mt5 import MT5Feed
+        class R:
+            def __init__(s, t, p, v): s.type, s.price, s.volume, s.volume_dbl = t, p, v, float(v)
+        class Fake:
+            BOOK_TYPE_SELL, BOOK_TYPE_BUY, TIMEFRAME_D1 = 1, 2, 16408
+            def symbol_select(s, sym, on): return True
+            def copy_rates_from_pos(s, sym, tf, a, n): return [{"real_volume": 9e5 if sym == "WING27" else 1e3}]
+            def market_book_add(s, sym): s.sub = sym; return True
+            def market_book_get(s, sym): return (R(1, 170010, 30), R(1, 170005, 12), R(2, 170000, 40), R(2, 169995, 8))
+        f = MT5Feed(None, env={})
+        f.mt5, f.connected, f.symbols = Fake(), True, {"WIN": "WIN@"}
+        import threading
+        f.lock = threading.Lock()
+        b = f.book("WIN")
+        self.assertEqual(b["simbolo"], "WING27")
+        self.assertEqual(b["compra"][0], (170000.0, 40.0))
+        self.assertEqual(b["venda"][0], (170005.0, 12.0))
+
+
 class CinzasTest(unittest.TestCase):
     def test_quarta_de_cinzas_abre_13h(self):
         from datetime import date, datetime, timezone
