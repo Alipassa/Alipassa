@@ -1273,6 +1273,21 @@ class CertFallbackTest(unittest.TestCase):
         self.assertIsNone(calls[2])             # os outros sites continuam com os certificados do Windows
 
 
+class CalendarioCompileTest(unittest.TestCase):
+    def test_aspas_depois_dos_dois_pontos(self):
+        import tempfile
+        from b3_ai.data import mt5_calendar as mc
+        cmd = mc.compile_cmd(r"C:\Program Files\Clear Investimentos MT5 Terminal\metaeditor64.exe",
+                             r"C:\Users\Robo 01\AppData\X\B3AI_Calendario.mq5", r"C:\Users\Robo 01\x.log")
+        self.assertIn(r'/compile:"C:\Users\Robo 01\AppData\X\B3AI_Calendario.mq5"', cmd)
+        self.assertIn(r'/log:"C:\Users\Robo 01\x.log"', cmd)
+        self.assertTrue(cmd.startswith('"C:\\Program Files'))
+        with tempfile.NamedTemporaryFile("wb", suffix=".log", delete=False) as f:
+            f.write("B3AI_Calendario.mq5(12,3) : error 256: undeclared identifier\r\n0 errors, 1 warnings\r\n".encode("utf-16"))
+        self.assertEqual(len(mc.log_errors(f.name)), 1)
+        os.remove(f.name)
+
+
 class TerminalPathTest(unittest.TestCase):
     def test_caminho_do_terminal(self):
         from b3_ai.data import mt5
