@@ -968,7 +968,7 @@ function drawChart(){
   if(avOn&&tf!=="D1"){const sec=TFS[tf];g.save();g.font="12px system-ui,sans-serif";g.textAlign="center";
     avisosDir().forEach(n=>{const i=barAt(bars,n.ts,sec);if(i<0||n.ts<bars[0][0])return;const x=i*step+step/2,c=col(n.lado>0?"--up":"--down");
       g.strokeStyle=c;g.globalAlpha=.35;g.setLineDash([3,3]);g.beginPath();g.moveTo(x,padT+12);g.lineTo(x,H-padB);g.stroke();g.setLineDash([]);
-      g.globalAlpha=1;g.fillStyle=c;g.fillText(n.lado>0?"▲":"▼",x,padT+10)});g.restore()}
+      g.globalAlpha=1;g.fillStyle=c;g.fillText(/MOVIMENTO BRUSCO/.test(n.tipo||"")?"⚡":/RISCO DE BRUSCO/.test(n.tipo||"")?"⚠":n.lado>0?"▲":"▼",x,padT+10)});g.restore()}
   bars.forEach((b,i)=>{const x=i*step+step/2,up=b[4]>=b[1],c=col(up?"--up":"--down");g.strokeStyle=c;g.fillStyle=c;
     g.beginPath();g.moveTo(x,y(b[2]));g.lineTo(x,y(b[3]));g.stroke();const y1=y(Math.max(b[1],b[4])),y2=y(Math.min(b[1],b[4]));g.fillRect(x-bw/2,y1,bw,Math.max(1,y2-y1))});
   g.fillStyle=col("--muted");g.textBaseline="alphabetic";
